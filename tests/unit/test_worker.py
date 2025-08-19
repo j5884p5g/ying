@@ -747,11 +747,11 @@ class TestWorkerDecisionPolicy:
         from app.scheduler import TwoHitAggregator
 
         manager = WorkerManager(config_two_hit, clock=clock)
-        
+
         # Create a worker directly
         stream_config = config_two_hit.enabled_streams[0]
         worker = manager._create_worker(stream_config)
-        
+
         assert isinstance(worker.decision_aggregator, TwoHitAggregator)
 
     def test_worker_uses_one_hit_aggregator(self, config_one_hit, clock):
@@ -759,9 +759,9 @@ class TestWorkerDecisionPolicy:
         from app.scheduler import OneHitAggregator
 
         manager = WorkerManager(config_one_hit, clock=clock)
-        
+
         # Create a worker directly
         stream_config = config_one_hit.enabled_streams[0]
         worker = manager._create_worker(stream_config)
-        
+
         assert isinstance(worker.decision_aggregator, OneHitAggregator)

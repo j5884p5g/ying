@@ -44,8 +44,10 @@ class PlayRecord(BaseModel):
         # Convert string datetime to datetime object
         recognized_at_utc = play_data["recognized_at_utc"]
         if isinstance(recognized_at_utc, str):
-            recognized_at_utc = datetime.fromisoformat(recognized_at_utc.replace('Z', '+00:00'))
-        
+            recognized_at_utc = datetime.fromisoformat(
+                recognized_at_utc.replace("Z", "+00:00")
+            )
+
         return cls(
             id=play_data["id"],
             track_id=play_data["track_id"],
@@ -106,8 +108,8 @@ def convert_utc_to_pt(utc_dt: datetime | str) -> str:
     """Convert UTC datetime to Pacific Time string."""
     # Handle string input from database
     if isinstance(utc_dt, str):
-        utc_dt = datetime.fromisoformat(utc_dt.replace('Z', '+00:00'))
-    
+        utc_dt = datetime.fromisoformat(utc_dt.replace("Z", "+00:00"))
+
     if utc_dt.tzinfo is None:
         utc_dt = pytz.UTC.localize(utc_dt)
     pt_dt = utc_dt.astimezone(PACIFIC_TZ)

@@ -2,8 +2,12 @@
 
 import logging
 import os
+from urllib.parse import urlparse
 
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+    OTLPSpanExporter as OTLPSpanExporterGRPC,
+)
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
 # Note: Instrumentation packages are not available in this version
@@ -69,13 +73,50 @@ def setup_tracing(
 
     # Add OTLP exporter if endpoint is provided and not empty
     if endpoint and endpoint.strip():
+        endpoint_url = endpoint.strip()
+
         try:
-            otlp_exporter = OTLPSpanExporter(endpoint=endpoint)
+            # Parse the URL to determine the protocol
+            parsed_url = urlparse(endpoint_url)
+
+            # Determine if this is gRPC or HTTP based on port and protocol
+            is_grpc = (
+                parsed_url.scheme in ("grpc", "grpcs")
+                or parsed_url.port == 4317
+                or (
+                    parsed_url.port is None
+                    and parsed_url.scheme in ("http", "https")
+                    and "4317" in endpoint_url
+                )
+            )
+
+            if is_grpc:
+                # For gRPC, use the endpoint as-is (no path needed)
+                otlp_exporter = OTLPSpanExporterGRPC(endpoint=endpoint_url)
+                logger.info(
+                    f"Added OTLP gRPC span exporter with endpoint: {endpoint_url}"
+                )
+            else:
+                # For HTTP, normalize the endpoint URL
+                normalized_endpoint = endpoint_url
+
+                # If endpoint doesn't include the path, add the default OTLP HTTP path
+                if not normalized_endpoint.endswith("/v1/traces"):
+                    if normalized_endpoint.endswith("/"):
+                        normalized_endpoint += "v1/traces"
+                    else:
+                        normalized_endpoint += "/v1/traces"
+
+                otlp_exporter = OTLPSpanExporter(endpoint=normalized_endpoint)
+                logger.info(
+                    f"Added OTLP HTTP span exporter with endpoint: {normalized_endpoint}"
+                )
+
             provider.add_span_processor(BatchSpanProcessor(otlp_exporter))
-            logger.info(f"Added OTLP span exporter with endpoint: {endpoint}")
+
         except Exception as e:
             logger.warning(
-                f"Failed to setup OTLP exporter with endpoint {endpoint}: {e}"
+                f"Failed to setup OTLP exporter with endpoint {endpoint_url}: {e}"
             )
             # Don't fail the entire setup if OTLP exporter fails
     else:

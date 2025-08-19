@@ -11,7 +11,7 @@ from .ffmpeg import FFmpegRunner, RealFFmpegRunner
 # AcoustID support removed - only Shazam is supported
 from .recognizers.base import MusicRecognizer, RecognitionResult
 from .recognizers.shazamio_recognizer import ShazamioRecognizer
-from .scheduler import Clock, RealClock, create_decision_aggregator, WindowScheduler
+from .scheduler import Clock, RealClock, WindowScheduler, create_decision_aggregator
 
 logger = logging.getLogger(__name__)
 

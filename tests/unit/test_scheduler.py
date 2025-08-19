@@ -424,6 +424,7 @@ class TestOneHitAggregator:
     def aggregator(self, config):
         """Create one-hit aggregator for testing."""
         from app.scheduler import OneHitAggregator
+
         return OneHitAggregator(config)
 
     @pytest.fixture
@@ -491,8 +492,7 @@ class TestDecisionAggregatorFactory:
 
     def test_create_two_hit_aggregator(self):
         """Test creating two-hit aggregator."""
-        from app.scheduler import create_decision_aggregator
-        from app.scheduler import TwoHitAggregator
+        from app.scheduler import TwoHitAggregator, create_decision_aggregator
 
         config = Config(decision_policy="shazam_two_hit", stream_count=1)
         aggregator = create_decision_aggregator(config)
@@ -501,8 +501,7 @@ class TestDecisionAggregatorFactory:
 
     def test_create_one_hit_aggregator(self):
         """Test creating one-hit aggregator."""
-        from app.scheduler import create_decision_aggregator
-        from app.scheduler import OneHitAggregator
+        from app.scheduler import OneHitAggregator, create_decision_aggregator
 
         config = Config(decision_policy="shazam_one_hit", stream_count=1)
         aggregator = create_decision_aggregator(config)
@@ -517,8 +516,10 @@ class TestDecisionAggregatorFactory:
         class MockConfig:
             def __init__(self, decision_policy: str):
                 self.decision_policy = decision_policy
-        
+
         config = MockConfig("unsupported_policy")
-        
-        with pytest.raises(ValueError, match="Unsupported decision policy: unsupported_policy"):
+
+        with pytest.raises(
+            ValueError, match="Unsupported decision policy: unsupported_policy"
+        ):
             create_decision_aggregator(config)

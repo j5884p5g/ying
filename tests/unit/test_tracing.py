@@ -33,14 +33,14 @@ class TestTracingSetup:
         tracer = get_tracer("test_tracer")
         assert isinstance(tracer, trace.Tracer)
 
-    @patch("app.tracing.OTLPSpanExporter")
+    @patch("app.tracing.OTLPSpanExporterGRPC")
     @patch("app.tracing.BatchSpanProcessor")
-    def test_setup_tracing_with_endpoint(
+    def test_setup_tracing_with_grpc_endpoint(
         self,
         mock_batch_processor,
-        mock_otlp_exporter,
+        mock_otlp_exporter_grpc,
     ) -> None:
-        """Test tracing setup with OTLP endpoint."""
+        """Test tracing setup with OTLP gRPC endpoint."""
         endpoint = "http://jaeger:4317"
 
         setup_tracing(
@@ -52,8 +52,32 @@ class TestTracingSetup:
             enable_asyncio=True,
         )
 
-        # Check that OTLP exporter was created
-        mock_otlp_exporter.assert_called_once_with(endpoint=endpoint)
+        # Check that OTLP gRPC exporter was created
+        mock_otlp_exporter_grpc.assert_called_once_with(endpoint=endpoint)
+
+    @patch("app.tracing.OTLPSpanExporter")
+    @patch("app.tracing.BatchSpanProcessor")
+    def test_setup_tracing_with_http_endpoint(
+        self,
+        mock_batch_processor,
+        mock_otlp_exporter,
+    ) -> None:
+        """Test tracing setup with OTLP HTTP endpoint."""
+        endpoint = "http://jaeger:4318"
+
+        setup_tracing(
+            service_name="test-service",
+            endpoint=endpoint,
+            sample_rate=0.5,
+            enable_fastapi=True,
+            enable_aiohttp=True,
+            enable_asyncio=True,
+        )
+
+        # Check that OTLP HTTP exporter was created with normalized endpoint
+        mock_otlp_exporter.assert_called_once_with(
+            endpoint="http://jaeger:4318/v1/traces"
+        )
 
     @patch("app.tracing.OTLPSpanExporter")
     @patch("app.tracing.BatchSpanProcessor")
@@ -89,16 +113,16 @@ class TestTracingSetup:
         # Check that console exporter was added
         assert mock_batch_processor.call_count >= 1
 
-    @patch("app.tracing.OTLPSpanExporter")
+    @patch("app.tracing.OTLPSpanExporterGRPC")
     @patch("app.tracing.BatchSpanProcessor")
     def test_setup_tracing_otlp_failure_handling(
         self,
         mock_batch_processor,
-        mock_otlp_exporter,
+        mock_otlp_exporter_grpc,
     ) -> None:
         """Test that tracing setup continues even if OTLP exporter fails."""
-        # Make OTLP exporter raise an exception
-        mock_otlp_exporter.side_effect = Exception("OTLP connection failed")
+        # Make OTLP gRPC exporter raise an exception
+        mock_otlp_exporter_grpc.side_effect = Exception("OTLP connection failed")
 
         # Setup should not fail
         setup_tracing(
@@ -106,8 +130,8 @@ class TestTracingSetup:
             endpoint="http://invalid-endpoint:4317",
         )
 
-        # OTLP exporter should have been attempted
-        mock_otlp_exporter.assert_called_once()
+        # OTLP gRPC exporter should have been attempted
+        mock_otlp_exporter_grpc.assert_called_once()
 
     @patch.dict(os.environ, {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://jaeger:4317"})
     def test_setup_tracing_from_env(self) -> None:

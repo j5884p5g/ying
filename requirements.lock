@@ -53,7 +53,10 @@ fsspec==2025.7.0
     # via huggingface-hub
     # via torch
 googleapis-common-protos==1.70.0
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
+grpcio==1.74.0
+    # via opentelemetry-exporter-otlp-proto-grpc
 h11==0.16.0
     # via uvicorn
 hdbscan==0.8.40
@@ -139,18 +142,24 @@ nvidia-nvjitlink-cu12==12.8.93
 nvidia-nvtx-cu12==12.8.90
     # via torch
 opentelemetry-api==1.36.0
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
     # via opentelemetry-sdk
     # via opentelemetry-semantic-conventions
     # via ying
 opentelemetry-exporter-otlp-proto-common==1.36.0
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-proto-grpc==1.36.0
+    # via ying
 opentelemetry-exporter-otlp-proto-http==1.36.0
     # via ying
 opentelemetry-proto==1.36.0
     # via opentelemetry-exporter-otlp-proto-common
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
 opentelemetry-sdk==1.36.0
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
     # via ying
 opentelemetry-semantic-conventions==0.57b0
@@ -256,6 +265,7 @@ typing-extensions==4.14.1
     # via fastapi
     # via huggingface-hub
     # via opentelemetry-api
+    # via opentelemetry-exporter-otlp-proto-grpc
     # via opentelemetry-exporter-otlp-proto-http
     # via opentelemetry-sdk
     # via opentelemetry-semantic-conventions

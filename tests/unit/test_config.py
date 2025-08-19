@@ -237,7 +237,8 @@ class TestConfig:
         env["DECISION_POLICY"] = "unsupported_policy"
         with patch.dict(os.environ, env, clear=True):
             with pytest.raises(
-                ValidationError, match="Decision policy must be one of: \\['shazam_two_hit', 'shazam_one_hit'\\]"
+                ValidationError,
+                match="Decision policy must be one of: \\['shazam_two_hit', 'shazam_one_hit'\\]",
             ):
                 Config()
 
