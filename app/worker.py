@@ -11,7 +11,7 @@ from .ffmpeg import FFmpegRunner, RealFFmpegRunner
 # AcoustID support removed - only Shazam is supported
 from .recognizers.base import MusicRecognizer, RecognitionResult
 from .recognizers.shazamio_recognizer import ShazamioRecognizer
-from .scheduler import Clock, RealClock, TwoHitAggregator, WindowScheduler
+from .scheduler import Clock, RealClock, create_decision_aggregator, WindowScheduler
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +181,7 @@ class StreamWorker:
         # Create scheduler and aggregator
         self.window_scheduler = WindowScheduler(config=config, clock=clock)
 
-        self.two_hit_aggregator = TwoHitAggregator(config=config)
+        self.decision_aggregator = create_decision_aggregator(config)
 
         # State tracking
         self._running = False
@@ -285,10 +285,10 @@ class StreamWorker:
                 raw_response=result.raw_response,
             )
 
-        # Check for play confirmations (two-hit logic)
+        # Check for play confirmations (decision policy logic)
         confirmed_plays = []
         for result in recognition_results:
-            confirmed_result = self.two_hit_aggregator.process_recognition(
+            confirmed_result = self.decision_aggregator.process_recognition(
                 self.stream_config.name, result
             )
             if confirmed_result:

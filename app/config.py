@@ -108,7 +108,7 @@ class Config(BaseSettings):
     @classmethod
     def validate_decision_policy(cls, v: str) -> str:
         """Validate decision policy."""
-        valid_policies = ["shazam_two_hit"]
+        valid_policies = ["shazam_two_hit", "shazam_one_hit"]
         if v not in valid_policies:
             raise ValueError(f"Decision policy must be one of: {valid_policies}")
         return v

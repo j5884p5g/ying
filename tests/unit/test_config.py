@@ -216,6 +216,31 @@ class TestConfig:
             ):
                 Config()
 
+    def test_decision_policy_validation(self, minimal_env: dict[str, str]) -> None:
+        """Test decision policy validation."""
+        # Valid: shazam_two_hit
+        env = minimal_env.copy()
+        env["DECISION_POLICY"] = "shazam_two_hit"
+        with patch.dict(os.environ, env, clear=True):
+            config = Config()
+            assert config.decision_policy == "shazam_two_hit"
+
+        # Valid: shazam_one_hit
+        env = minimal_env.copy()
+        env["DECISION_POLICY"] = "shazam_one_hit"
+        with patch.dict(os.environ, env, clear=True):
+            config = Config()
+            assert config.decision_policy == "shazam_one_hit"
+
+        # Invalid: unsupported policy
+        env = minimal_env.copy()
+        env["DECISION_POLICY"] = "unsupported_policy"
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(
+                ValidationError, match="Decision policy must be one of: \\['shazam_two_hit', 'shazam_one_hit'\\]"
+            ):
+                Config()
+
     def test_time_validation(self, minimal_env: dict[str, str]) -> None:
         """Test time format validation."""
         # Valid times

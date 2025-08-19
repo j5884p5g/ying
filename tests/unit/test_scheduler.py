@@ -410,3 +410,115 @@ class TestTwoHitAggregator:
         # Should have 1 pending hit for specific stream
         assert aggregator.get_pending_hits_count("stream1") == 1
         assert aggregator.get_pending_hits_count("stream2") == 1
+
+
+class TestOneHitAggregator:
+    """Test OneHitAggregator functionality."""
+
+    @pytest.fixture
+    def config(self):
+        """Create test configuration."""
+        return Config(decision_policy="shazam_one_hit", stream_count=1)
+
+    @pytest.fixture
+    def aggregator(self, config):
+        """Create one-hit aggregator for testing."""
+        from app.scheduler import OneHitAggregator
+        return OneHitAggregator(config)
+
+    @pytest.fixture
+    def sample_result(self):
+        """Create a sample recognition result."""
+        return RecognitionResult(
+            provider="shazam",
+            provider_track_id="track_123",
+            title="Test Song",
+            artist="Test Artist",
+            confidence=0.8,
+            recognized_at_utc=datetime(2024, 1, 1, 12, 0, 0),
+        )
+
+    def test_process_recognition_successful(self, aggregator, sample_result):
+        """Test processing successful recognition - should immediately confirm."""
+        result = aggregator.process_recognition("test_stream", sample_result)
+
+        # Should immediately confirm successful recognition
+        assert result is not None
+        assert result.provider_track_id == "track_123"
+        assert result.title == "Test Song"
+        assert result.artist == "Test Artist"
+
+        # Should have no pending hits
+        assert aggregator.get_pending_hits_count("test_stream") == 0
+
+    def test_process_recognition_failed(self, aggregator):
+        """Test processing failed recognition - should not confirm."""
+        failed_result = RecognitionResult(
+            provider="shazam",
+            provider_track_id="",
+            title="",
+            artist="",
+            confidence=0.0,
+            recognized_at_utc=datetime(2024, 1, 1, 12, 0, 0),
+            error_message="Recognition failed",
+        )
+
+        result = aggregator.process_recognition("test_stream", failed_result)
+
+        # Should not confirm failed recognition
+        assert result is None
+
+        # Should have no pending hits
+        assert aggregator.get_pending_hits_count("test_stream") == 0
+
+    def test_cleanup_expired_hits_no_op(self, aggregator):
+        """Test cleanup is a no-op for one-hit aggregator."""
+        # Should not raise any exceptions
+        aggregator.cleanup_expired_hits(datetime(2024, 1, 1, 12, 0, 0))
+
+        # Should still have no pending hits
+        assert aggregator.get_pending_hits_count("test_stream") == 0
+
+    def test_get_pending_hits_count_always_zero(self, aggregator):
+        """Test that pending hits count is always zero."""
+        assert aggregator.get_pending_hits_count() == 0
+        assert aggregator.get_pending_hits_count("test_stream") == 0
+        assert aggregator.get_pending_hits_count("other_stream") == 0
+
+
+class TestDecisionAggregatorFactory:
+    """Test the decision aggregator factory function."""
+
+    def test_create_two_hit_aggregator(self):
+        """Test creating two-hit aggregator."""
+        from app.scheduler import create_decision_aggregator
+        from app.scheduler import TwoHitAggregator
+
+        config = Config(decision_policy="shazam_two_hit", stream_count=1)
+        aggregator = create_decision_aggregator(config)
+
+        assert isinstance(aggregator, TwoHitAggregator)
+
+    def test_create_one_hit_aggregator(self):
+        """Test creating one-hit aggregator."""
+        from app.scheduler import create_decision_aggregator
+        from app.scheduler import OneHitAggregator
+
+        config = Config(decision_policy="shazam_one_hit", stream_count=1)
+        aggregator = create_decision_aggregator(config)
+
+        assert isinstance(aggregator, OneHitAggregator)
+
+    def test_create_unsupported_policy(self):
+        """Test creating aggregator with unsupported policy."""
+        from app.scheduler import create_decision_aggregator
+
+        # Create a mock config object to bypass validation
+        class MockConfig:
+            def __init__(self, decision_policy: str):
+                self.decision_policy = decision_policy
+        
+        config = MockConfig("unsupported_policy")
+        
+        with pytest.raises(ValueError, match="Unsupported decision policy: unsupported_policy"):
+            create_decision_aggregator(config)

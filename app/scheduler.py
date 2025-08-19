@@ -172,6 +172,43 @@ class WindowScheduler:
                     await self.clock.sleep(wait_seconds)
 
 
+class DecisionAggregator:
+    """Base interface for decision aggregators."""
+
+    def process_recognition(
+        self, stream_name: str, result: RecognitionResult
+    ) -> RecognitionResult | None:
+        """Process a recognition result and determine if it should be confirmed.
+
+        Args:
+            stream_name: Name of the stream.
+            result: Recognition result to process.
+
+        Returns:
+            Confirmed result if criteria met, None otherwise.
+        """
+        raise NotImplementedError
+
+    def cleanup_expired_hits(self, current_time: datetime) -> None:
+        """Clean up expired pending hits.
+
+        Args:
+            current_time: Current time for expiration check.
+        """
+        raise NotImplementedError
+
+    def get_pending_hits_count(self, stream_name: str | None = None) -> int:
+        """Get count of pending hits.
+
+        Args:
+            stream_name: Optional stream name filter.
+
+        Returns:
+            Number of pending hits.
+        """
+        raise NotImplementedError
+
+
 @dataclass
 class TwoHitState:
     """State for tracking two-hit confirmation."""
@@ -199,7 +236,7 @@ class TwoHitState:
         return time_diff <= max_tolerance_seconds
 
 
-class TwoHitAggregator:
+class TwoHitAggregator(DecisionAggregator):
     """Implements two-hit confirmation policy."""
 
     def __init__(self, config: Config):
@@ -298,3 +335,70 @@ class TwoHitAggregator:
             return len(self.pending_hits.get(stream_name, {}))
 
         return sum(len(hits) for hits in self.pending_hits.values())
+
+
+class OneHitAggregator(DecisionAggregator):
+    """Implements one-hit confirmation policy - immediately confirms successful recognitions."""
+
+    def __init__(self, config: Config):
+        """Initialize one-hit aggregator.
+
+        Args:
+            config: Application configuration.
+        """
+        self.config = config
+
+    def process_recognition(
+        self, stream_name: str, result: RecognitionResult
+    ) -> RecognitionResult | None:
+        """Process a recognition result and immediately confirm if successful.
+
+        Args:
+            stream_name: Name of the stream.
+            result: Recognition result to process.
+
+        Returns:
+            Result if successful, None otherwise.
+        """
+        if result.is_success:
+            return result
+        return None
+
+    def cleanup_expired_hits(self, current_time: datetime) -> None:
+        """No-op for one-hit aggregator - no state to clean up.
+
+        Args:
+            current_time: Current time for expiration check.
+        """
+        pass
+
+    def get_pending_hits_count(self, stream_name: str | None = None) -> int:
+        """Get count of pending hits - always 0 for one-hit aggregator.
+
+        Args:
+            stream_name: Optional stream name filter.
+
+        Returns:
+            Always 0 since one-hit aggregator has no pending state.
+        """
+        return 0
+
+
+def create_decision_aggregator(config: Config) -> DecisionAggregator:
+    """Create the appropriate decision aggregator based on configuration.
+
+    Args:
+        config: Application configuration.
+
+    Returns:
+        Decision aggregator instance.
+
+    Raises:
+        ValueError: If decision policy is not supported.
+    """
+    if config.decision_policy == "shazam_two_hit":
+        return TwoHitAggregator(config)
+    elif config.decision_policy == "shazam_one_hit":
+        return OneHitAggregator(config)
+    else:
+        raise ValueError(f"Unsupported decision policy: {config.decision_policy}")

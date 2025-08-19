@@ -697,3 +697,71 @@ class TestBackpressureAndCapacity:
         providers = {r.provider for r in all_results}
         assert "shazam" in providers
         assert "acoustid" in providers
+
+
+class TestWorkerDecisionPolicy:
+    """Test that workers use the correct decision policy."""
+
+    @pytest.fixture
+    def config_two_hit(self, temp_db, monkeypatch):
+        """Create test configuration with two-hit policy."""
+        monkeypatch.setenv("STREAM_1_NAME", "test1")
+        monkeypatch.setenv("STREAM_1_URL", "rtsp://test1")
+        monkeypatch.setenv("STREAM_1_ENABLED", "true")
+
+        return Config(
+            port=44100,
+            db_path=str(temp_db),
+            stream_count=1,
+            window_seconds=12,
+            hop_seconds=120,
+            dedup_seconds=300,
+            decision_policy="shazam_two_hit",
+            global_max_inflight_recognitions=3,
+            per_provider_max_inflight=2,
+            queue_max_size=100,
+        )
+
+    @pytest.fixture
+    def config_one_hit(self, temp_db, monkeypatch):
+        """Create test configuration with one-hit policy."""
+        monkeypatch.setenv("STREAM_1_NAME", "test1")
+        monkeypatch.setenv("STREAM_1_URL", "rtsp://test1")
+        monkeypatch.setenv("STREAM_1_ENABLED", "true")
+
+        return Config(
+            port=44100,
+            db_path=str(temp_db),
+            stream_count=1,
+            window_seconds=12,
+            hop_seconds=120,
+            dedup_seconds=300,
+            decision_policy="shazam_one_hit",
+            global_max_inflight_recognitions=3,
+            per_provider_max_inflight=2,
+            queue_max_size=100,
+        )
+
+    def test_worker_uses_two_hit_aggregator(self, config_two_hit, clock):
+        """Test that worker uses TwoHitAggregator with two-hit policy."""
+        from app.scheduler import TwoHitAggregator
+
+        manager = WorkerManager(config_two_hit, clock=clock)
+        
+        # Create a worker directly
+        stream_config = config_two_hit.enabled_streams[0]
+        worker = manager._create_worker(stream_config)
+        
+        assert isinstance(worker.decision_aggregator, TwoHitAggregator)
+
+    def test_worker_uses_one_hit_aggregator(self, config_one_hit, clock):
+        """Test that worker uses OneHitAggregator with one-hit policy."""
+        from app.scheduler import OneHitAggregator
+
+        manager = WorkerManager(config_one_hit, clock=clock)
+        
+        # Create a worker directly
+        stream_config = config_one_hit.enabled_streams[0]
+        worker = manager._create_worker(stream_config)
+        
+        assert isinstance(worker.decision_aggregator, OneHitAggregator)
