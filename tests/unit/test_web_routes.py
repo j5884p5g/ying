@@ -35,6 +35,16 @@ class TestUtilityFunctions:
         pt_str = convert_utc_to_pt(utc_dt_aware)
         assert pt_str == "13:30:45"  # 1:30:45 PM PDT
 
+        # Test string input (from database)
+        utc_str = "2024-01-15T20:30:45+00:00"
+        pt_str = convert_utc_to_pt(utc_str)
+        assert pt_str == "12:30:45"  # 12:30:45 PM PST
+
+        # Test string input with Z suffix
+        utc_str_z = "2024-01-15T20:30:45Z"
+        pt_str = convert_utc_to_pt(utc_str_z)
+        assert pt_str == "12:30:45"  # 12:30:45 PM PST
+
     def test_get_pt_date_today(self) -> None:
         """Test getting today's date in Pacific Time."""
         with patch("app.web.routes.datetime") as mock_datetime:

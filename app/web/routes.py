@@ -38,6 +38,29 @@ class PlayRecord(BaseModel):
     artwork_url: str | None
     stream_name: str
 
+    @classmethod
+    def from_db_data(cls, play_data: dict[str, Any]) -> "PlayRecord":
+        """Create PlayRecord from database data."""
+        # Convert string datetime to datetime object
+        recognized_at_utc = play_data["recognized_at_utc"]
+        if isinstance(recognized_at_utc, str):
+            recognized_at_utc = datetime.fromisoformat(recognized_at_utc.replace('Z', '+00:00'))
+        
+        return cls(
+            id=play_data["id"],
+            track_id=play_data["track_id"],
+            stream_id=play_data["stream_id"],
+            recognized_at_utc=recognized_at_utc,
+            recognized_at_pt=convert_utc_to_pt(play_data["recognized_at_utc"]),
+            dedup_bucket=play_data["dedup_bucket"],
+            confidence=play_data.get("confidence"),
+            title=play_data["title"],
+            artist=play_data["artist"],
+            album=play_data.get("album"),
+            artwork_url=play_data.get("artwork_url"),
+            stream_name=play_data["stream_name"],
+        )
+
 
 class PlaysResponse(BaseModel):
     """Response model for plays API."""
@@ -79,8 +102,12 @@ class RecognitionsResponse(BaseModel):
     provider: str | None
 
 
-def convert_utc_to_pt(utc_dt: datetime) -> str:
+def convert_utc_to_pt(utc_dt: datetime | str) -> str:
     """Convert UTC datetime to Pacific Time string."""
+    # Handle string input from database
+    if isinstance(utc_dt, str):
+        utc_dt = datetime.fromisoformat(utc_dt.replace('Z', '+00:00'))
+    
     if utc_dt.tzinfo is None:
         utc_dt = pytz.UTC.localize(utc_dt)
     pt_dt = utc_dt.astimezone(PACIFIC_TZ)
@@ -161,20 +188,7 @@ async def get_plays(
     # Convert to PlayRecord models with PT time conversion
     play_records = []
     for play_data in plays_data:
-        play_record = PlayRecord(
-            id=play_data["id"],
-            track_id=play_data["track_id"],
-            stream_id=play_data["stream_id"],
-            recognized_at_utc=play_data["recognized_at_utc"],
-            recognized_at_pt=convert_utc_to_pt(play_data["recognized_at_utc"]),
-            dedup_bucket=play_data["dedup_bucket"],
-            confidence=play_data.get("confidence"),
-            title=play_data["title"],
-            artist=play_data["artist"],
-            album=play_data.get("album"),
-            artwork_url=play_data.get("artwork_url"),
-            stream_name=play_data["stream_name"],
-        )
+        play_record = PlayRecord.from_db_data(play_data)
         play_records.append(play_record)
 
     # Handle CSV format
