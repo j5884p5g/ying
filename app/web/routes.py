@@ -108,11 +108,14 @@ def convert_utc_to_pt(utc_dt: datetime | str) -> str:
     """Convert UTC datetime to Pacific Time string."""
     # Handle string input from database
     if isinstance(utc_dt, str):
-        utc_dt = datetime.fromisoformat(utc_dt.replace("Z", "+00:00"))
+        dt_obj = datetime.fromisoformat(utc_dt.replace("Z", "+00:00"))
+    else:
+        dt_obj = utc_dt
 
-    if utc_dt.tzinfo is None:
-        utc_dt = pytz.UTC.localize(utc_dt)
-    pt_dt = utc_dt.astimezone(PACIFIC_TZ)
+    # At this point, dt_obj is guaranteed to be a datetime object
+    if dt_obj.tzinfo is None:
+        dt_obj = pytz.UTC.localize(dt_obj)
+    pt_dt = dt_obj.astimezone(PACIFIC_TZ)
     return pt_dt.strftime("%H:%M:%S")
 
 

@@ -92,7 +92,9 @@ def setup_tracing(
 
             if is_grpc:
                 # For gRPC, use the endpoint as-is (no path needed)
-                otlp_exporter = OTLPSpanExporterGRPC(endpoint=endpoint_url)
+                otlp_exporter: OTLPSpanExporterGRPC | OTLPSpanExporter = (
+                    OTLPSpanExporterGRPC(endpoint=endpoint_url)
+                )
                 logger.info(
                     f"Added OTLP gRPC span exporter with endpoint: {endpoint_url}"
                 )
