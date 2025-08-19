@@ -110,6 +110,8 @@ class TestLifespan:
                 endpoint="http://test",
                 sample_rate=1.0,
                 enable_console_exporter=False,
+                otlp_timeout=mock_config.otel_exporter_otlp_timeout,
+                otlp_insecure=mock_config.otel_exporter_otlp_insecure,
             )
             mock_migration_manager_class.assert_called_once_with(mock_config.db_path)
             mock_migration_manager.migrate_all.assert_called_once()
@@ -147,6 +149,8 @@ class TestLifespan:
         mock_config.otel_exporter_otlp_endpoint = "http://test"
         mock_config.otel_traces_sampler_arg = 1.0
         mock_config.otel_console_exporter = False
+        mock_config.otel_exporter_otlp_timeout = 30
+        mock_config.otel_exporter_otlp_insecure = False
         mock_config_class.return_value = mock_config
 
         mock_migration_manager = AsyncMock()
@@ -199,6 +203,8 @@ class TestLifespan:
         mock_config.otel_exporter_otlp_endpoint = "http://test"
         mock_config.otel_traces_sampler_arg = 1.0
         mock_config.otel_console_exporter = False
+        mock_config.otel_exporter_otlp_timeout = 30
+        mock_config.otel_exporter_otlp_insecure = False
         mock_config_class.return_value = mock_config
 
         mock_migration_manager = AsyncMock()
@@ -254,6 +260,8 @@ class TestLifespan:
         mock_config.otel_exporter_otlp_endpoint = "http://test"
         mock_config.otel_traces_sampler_arg = 1.0
         mock_config.otel_console_exporter = False
+        mock_config.otel_exporter_otlp_timeout = 30
+        mock_config.otel_exporter_otlp_insecure = False
         mock_config_class.return_value = mock_config
 
         mock_migration_manager = AsyncMock()
@@ -296,6 +304,8 @@ class TestLifespan:
         mock_config.otel_exporter_otlp_endpoint = "http://test"
         mock_config.otel_traces_sampler_arg = 1.0
         mock_config.otel_console_exporter = False
+        mock_config.otel_exporter_otlp_timeout = 30
+        mock_config.otel_exporter_otlp_insecure = False
         mock_config_class.return_value = mock_config
 
         mock_migration_manager = AsyncMock()

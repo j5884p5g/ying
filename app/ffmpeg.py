@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 from app.metrics import ffmpeg_restarts_total
-from app.tracing import get_tracer
+from app.tracing import get_tracer, FFmpegSpan, AudioProcessingSpan
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -127,120 +127,131 @@ class RealFFmpegRunner(FFmpegRunner):
 
         await self._wait_for_backoff()
 
-        try:
-            args = self._build_ffmpeg_args()
-            logger.info(
-                f"Starting FFmpeg process for {self.config.rtsp_url}",
-                extra={
-                    "ffmpeg_args": args,
-                    "rtsp_url": self.config.rtsp_url,
-                    "restart_count": self.restart_count,
-                },
-            )
+        with FFmpegSpan("start", self.config.rtsp_url, restart_count=str(self.restart_count)) as span:
+            try:
+                args = self._build_ffmpeg_args()
+                span.set_attribute("ffmpeg_args", str(args))
+                
+                logger.info(
+                    f"Starting FFmpeg process for {self.config.rtsp_url}",
+                    extra={
+                        "ffmpeg_args": args,
+                        "rtsp_url": self.config.rtsp_url,
+                        "restart_count": self.restart_count,
+                    },
+                )
 
-            self.process = await asyncio.create_subprocess_exec(
-                *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-            )
+                self.process = await asyncio.create_subprocess_exec(
+                    *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                )
 
-            self.is_running = True
-            self.last_restart_time = time.time()
+                self.is_running = True
+                self.last_restart_time = time.time()
 
-            # Start stderr monitoring
-            asyncio.create_task(self._monitor_stderr())
+                # Start stderr monitoring
+                asyncio.create_task(self._monitor_stderr())
 
-            logger.info(
-                f"FFmpeg process started successfully for {self.config.rtsp_url}"
-            )
+                logger.info(
+                    f"FFmpeg process started successfully for {self.config.rtsp_url}"
+                )
 
-        except Exception as e:
-            logger.error(
-                f"Failed to start FFmpeg process for {self.config.rtsp_url}",
-                extra={
-                    "error": str(e),
-                    "rtsp_url": self.config.rtsp_url,
-                    "restart_count": self.restart_count,
-                },
-            )
-            raise
+            except Exception as e:
+                logger.error(
+                    f"Failed to start FFmpeg process for {self.config.rtsp_url}",
+                    extra={
+                        "error": str(e),
+                        "rtsp_url": self.config.rtsp_url,
+                        "restart_count": self.restart_count,
+                    },
+                )
+                raise
 
     async def stop(self) -> None:
         """Stop the FFmpeg process."""
         if not self.is_running or not self.process:
             return
 
-        try:
-            logger.info(
-                "Stopping FFmpeg process", extra={"rtsp_url": self.config.rtsp_url}
-            )
-
-            self.process.terminate()
-
-            # Wait for graceful shutdown
+        with FFmpegSpan("stop", self.config.rtsp_url) as span:
             try:
-                await asyncio.wait_for(self.process.wait(), timeout=5.0)
-            except TimeoutError:
-                logger.warning(
-                    "FFmpeg process did not terminate gracefully, killing",
-                    extra={"rtsp_url": self.config.rtsp_url},
+                logger.info(
+                    "Stopping FFmpeg process", extra={"rtsp_url": self.config.rtsp_url}
                 )
-                self.process.kill()
-                await self.process.wait()
 
-        except Exception as e:
-            logger.error(
-                "Error stopping FFmpeg process",
-                extra={"error": str(e), "rtsp_url": self.config.rtsp_url},
-            )
-        finally:
-            self.is_running = False
-            self.process = None
+                self.process.terminate()
+
+                # Wait for graceful shutdown
+                try:
+                    await asyncio.wait_for(self.process.wait(), timeout=5.0)
+                except TimeoutError:
+                    logger.warning(
+                        "FFmpeg process did not terminate gracefully, killing",
+                        extra={"rtsp_url": self.config.rtsp_url},
+                    )
+                    span.set_attribute("force_killed", "true")
+                    self.process.kill()
+                    await self.process.wait()
+
+            except Exception as e:
+                logger.error(
+                    "Error stopping FFmpeg process",
+                    extra={"error": str(e), "rtsp_url": self.config.rtsp_url},
+                )
+            finally:
+                self.is_running = False
+                self.process = None
 
     async def read_audio_data(self) -> AsyncGenerator[bytes, None]:
         """Read audio data from FFmpeg stdout."""
         if not self.is_running or not self.process:
             raise RuntimeError("FFmpeg process not running")
 
-        logger.info(f"Starting to read audio data from {self.config.rtsp_url}")
-        chunk_count = 0
+        with AudioProcessingSpan("read_stream", self.config.rtsp_url, 0) as span:
+            logger.info(f"Starting to read audio data from {self.config.rtsp_url}")
+            chunk_count = 0
+            total_bytes = 0
 
-        try:
-            while self.is_running and self.process:
-                if self.process.stdout is None:
-                    break
+            try:
+                while self.is_running and self.process:
+                    if self.process.stdout is None:
+                        break
 
-                # Read in chunks to avoid blocking
-                chunk = await self.process.stdout.read(4096)
-                if not chunk:
-                    # EOF - process ended
-                    logger.info(
-                        f"FFmpeg process ended for {self.config.rtsp_url} (EOF)"
-                    )
-                    break
+                    # Read in chunks to avoid blocking
+                    chunk = await self.process.stdout.read(4096)
+                    if not chunk:
+                        # EOF - process ended
+                        logger.info(
+                            f"FFmpeg process ended for {self.config.rtsp_url} (EOF)"
+                        )
+                        break
 
-                chunk_count += 1
-                if chunk_count == 1:
-                    logger.info(
-                        f"Received first audio chunk from {self.config.rtsp_url}"
-                    )
-                elif chunk_count % 100 == 0:  # Log every 100th chunk
-                    logger.debug(
-                        f"Received {chunk_count} audio chunks from {self.config.rtsp_url}"
-                    )
+                    chunk_count += 1
+                    total_bytes += len(chunk)
+                    
+                    if chunk_count == 1:
+                        logger.info(
+                            f"Received first audio chunk from {self.config.rtsp_url}"
+                        )
+                    elif chunk_count % 100 == 0:  # Log every 100th chunk
+                        logger.debug(
+                            f"Received {chunk_count} audio chunks from {self.config.rtsp_url}"
+                        )
 
-                yield chunk
+                    yield chunk
 
-        except Exception as e:
-            logger.error(
-                f"Error reading from FFmpeg stdout for {self.config.rtsp_url}",
-                extra={"error": str(e), "rtsp_url": self.config.rtsp_url},
-            )
-            raise
-        finally:
-            # Process ended, mark as not running
-            self.is_running = False
-            logger.info(
-                f"Audio data reading stopped for {self.config.rtsp_url} (total chunks: {chunk_count})"
-            )
+            except Exception as e:
+                logger.error(
+                    f"Error reading from FFmpeg stdout for {self.config.rtsp_url}",
+                    extra={"error": str(e), "rtsp_url": self.config.rtsp_url},
+                )
+                raise
+            finally:
+                # Process ended, mark as not running
+                self.is_running = False
+                span.set_attribute("total_chunks", str(chunk_count))
+                span.set_attribute("total_bytes", str(total_bytes))
+                logger.info(
+                    f"Audio data reading stopped for {self.config.rtsp_url} (total chunks: {chunk_count})"
+                )
 
     async def _monitor_stderr(self) -> None:
         """Monitor FFmpeg stderr for error messages."""
@@ -301,21 +312,22 @@ class RealFFmpegRunner(FFmpegRunner):
             )
             raise RuntimeError("Max FFmpeg restart attempts reached")
 
-        self.restart_count += 1
+        with FFmpegSpan("restart", self.config.rtsp_url, restart_count=str(self.restart_count + 1)) as span:
+            self.restart_count += 1
 
-        # Record restart metric
-        ffmpeg_restarts_total.labels(stream="unknown").inc()
+            # Record restart metric
+            ffmpeg_restarts_total.labels(stream="unknown").inc()
 
-        logger.warning(
-            "Restarting FFmpeg process",
-            extra={
-                "restart_count": self.restart_count,
-                "rtsp_url": self.config.rtsp_url,
-            },
-        )
+            logger.warning(
+                "Restarting FFmpeg process",
+                extra={
+                    "restart_count": self.restart_count,
+                    "rtsp_url": self.config.rtsp_url,
+                },
+            )
 
-        await self.stop()
-        await self.start()
+            await self.stop()
+            await self.start()
 
 
 class FakeFFmpegRunner(FFmpegRunner):

@@ -1,5 +1,6 @@
 """FastAPI application for RTSP Music Tagger."""
 
+import os
 import signal
 import sys
 from collections.abc import AsyncGenerator
@@ -42,6 +43,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         endpoint=config.otel_exporter_otlp_endpoint,
         sample_rate=config.otel_traces_sampler_arg,
         enable_console_exporter=config.otel_console_exporter,
+        otlp_timeout=config.otel_exporter_otlp_timeout,
+        otlp_insecure=config.otel_exporter_otlp_insecure,
     )
 
     # Run migrations

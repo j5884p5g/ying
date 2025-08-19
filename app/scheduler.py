@@ -1,6 +1,7 @@
 """Scheduling and windowing logic for ying."""
 
 import asyncio
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
@@ -8,6 +9,10 @@ from datetime import UTC, datetime, timedelta
 
 from .config import Config
 from .recognizers.base import RecognitionResult
+from .tracing import get_tracer
+
+logger = logging.getLogger(__name__)
+tracer = get_tracer(__name__)
 
 
 class Clock(ABC):
@@ -135,41 +140,51 @@ class WindowScheduler:
         Yields:
             AudioWindow objects at scheduled intervals.
         """
-        current_time = self.clock.now()
-        next_window_start = self.calculate_next_window_start(current_time)
-
-        # Calculate how long to wait until the next window
-        wait_seconds = (next_window_start - current_time).total_seconds()
-        if wait_seconds > 0:
-            await self.clock.sleep(wait_seconds)
-
-        audio_buffer = bytearray()
-        window_start = next_window_start
-
-        async for chunk in audio_stream:
-            audio_buffer.extend(chunk)
+        with tracer.start_span("scheduler.schedule_windows") as span:
             current_time = self.clock.now()
+            next_window_start = self.calculate_next_window_start(current_time)
 
-            # Check if we have enough audio for a window
-            if current_time >= window_start + timedelta(seconds=self.window_seconds):
-                # Create window from buffered audio
-                window_end = window_start + timedelta(seconds=self.window_seconds)
-                window = AudioWindow(
-                    start_utc=window_start,
-                    end_utc=window_end,
-                    wav_bytes=bytes(audio_buffer),
-                )
+            span.set_attribute("window_seconds", str(self.window_seconds))
+            span.set_attribute("hop_seconds", str(self.hop_seconds))
+            span.set_attribute("next_window_start", str(next_window_start))
 
-                yield window
+            # Calculate how long to wait until the next window
+            wait_seconds = (next_window_start - current_time).total_seconds()
+            if wait_seconds > 0:
+                await self.clock.sleep(wait_seconds)
 
-                # Calculate next window start
-                window_start = self.calculate_next_window_start(current_time)
+            audio_buffer = bytearray()
+            window_start = next_window_start
+            window_count = 0
 
-                # Clear buffer and wait for next window
-                audio_buffer.clear()
-                wait_seconds = (window_start - current_time).total_seconds()
-                if wait_seconds > 0:
-                    await self.clock.sleep(wait_seconds)
+            async for chunk in audio_stream:
+                audio_buffer.extend(chunk)
+                current_time = self.clock.now()
+
+                # Check if we have enough audio for a window
+                if current_time >= window_start + timedelta(seconds=self.window_seconds):
+                    # Create window from buffered audio
+                    window_end = window_start + timedelta(seconds=self.window_seconds)
+                    window = AudioWindow(
+                        start_utc=window_start,
+                        end_utc=window_end,
+                        wav_bytes=bytes(audio_buffer),
+                    )
+
+                    window_count += 1
+                    span.set_attribute("window_count", str(window_count))
+                    span.set_attribute(f"window_{window_count}_size_bytes", str(len(window.wav_bytes)))
+
+                    yield window
+
+                    # Calculate next window start
+                    window_start = self.calculate_next_window_start(current_time)
+
+                    # Clear buffer and wait for next window
+                    audio_buffer.clear()
+                    wait_seconds = (window_start - current_time).total_seconds()
+                    if wait_seconds > 0:
+                        await self.clock.sleep(wait_seconds)
 
 
 class DecisionAggregator:

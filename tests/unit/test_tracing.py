@@ -52,8 +52,12 @@ class TestTracingSetup:
             enable_asyncio=True,
         )
 
-        # Check that OTLP gRPC exporter was created
-        mock_otlp_exporter_grpc.assert_called_once_with(endpoint=endpoint)
+        # Check that OTLP gRPC exporter was created with timeout and insecure settings
+        mock_otlp_exporter_grpc.assert_called_once_with(
+            endpoint=endpoint,
+            timeout=30,
+            insecure=True,
+        )
 
     @patch("app.tracing.OTLPSpanExporter")
     @patch("app.tracing.BatchSpanProcessor")

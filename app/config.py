@@ -69,6 +69,8 @@ class Config(BaseSettings):
     otel_exporter_otlp_endpoint: str | None = Field(default=None)
     otel_traces_sampler_arg: float = Field(default=1.0, ge=0.0, le=1.0)
     otel_console_exporter: bool = Field(default=False)
+    otel_exporter_otlp_timeout: int = Field(default=30, gt=0)
+    otel_exporter_otlp_insecure: bool = Field(default=False)
 
     # Prometheus metrics
     enable_prometheus: bool = Field(default=True)

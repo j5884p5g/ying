@@ -542,3 +542,130 @@ To analyze what is actually sent to Shazam, you can enable on-disk dumps of the 
 - Each dump logs the path and byte size at INFO level for easy correlation.
 
 This is off by default and only activates when the environment variable is present.
+
+## 2024-12-19: Comprehensive Tracing Implementation
+
+### Overview
+Added comprehensive OpenTelemetry tracing to all major components of the application, extending beyond web requests to include the entire detection pipeline, FFmpeg operations, Shazamio recognition, and worker orchestration.
+
+### Changes Made
+
+#### 1. Enhanced Tracing Module (`app/tracing.py`)
+- **New tracing functions:**
+  - `trace_detection()` - For detection/recognition pipeline spans
+  - `trace_shazamio_operation()` - For Shazamio API operations
+  - `trace_worker_operation()` - For worker orchestration spans
+  - `trace_audio_processing()` - For audio processing operations
+
+- **New context managers:**
+  - `DetectionSpan` - Automatic span management for detection pipeline
+  - `ShazamioSpan` - Automatic span management for Shazamio operations
+  - `WorkerSpan` - Automatic span management for worker operations
+  - `AudioProcessingSpan` - Automatic span management for audio processing
+
+#### 2. FFmpeg Tracing (`app/ffmpeg.py`)
+- **Added tracing to key operations:**
+  - `start()` - FFmpeg process startup with restart count tracking
+  - `stop()` - FFmpeg process shutdown with force kill detection
+  - `read_audio_data()` - Audio stream reading with chunk and byte counting
+  - `restart()` - Process restart with backoff tracking
+
+- **Span attributes include:**
+  - RTSP URL, restart count, FFmpeg arguments
+  - Total chunks and bytes processed
+  - Force kill indicators for graceful shutdown failures
+
+#### 3. Shazamio Recognition Tracing (`app/recognizers/shazamio_recognizer.py`)
+- **Added tracing to recognition pipeline:**
+  - WAV validation and reconstruction attempts
+  - API calls with timeout tracking
+  - Recognition success/failure with track details
+  - Error handling with specific error types
+
+- **Span attributes include:**
+  - Audio size, timeout settings, WAV validation status
+  - Recognition success, track title/artist/ID
+  - Timeout and error indicators
+
+#### 4. Worker Orchestration Tracing (`app/worker.py`)
+- **Added tracing to worker lifecycle:**
+  - Worker start/stop operations
+  - Main worker loop with window processing counts
+  - Individual recognition attempts with provider details
+  - Window processing with result and confirmation counts
+
+- **Span attributes include:**
+  - Stream name, window size, timestamp
+  - Recognition results count, confirmed plays count
+  - Provider-specific recognition outcomes
+
+#### 5. Scheduler Tracing (`app/scheduler.py`)
+- **Added tracing to window scheduling:**
+  - Window scheduling with configuration details
+  - Window generation with size tracking
+  - Timing and hop boundary calculations
+
+- **Span attributes include:**
+  - Window and hop seconds configuration
+  - Window count and individual window sizes
+  - Next window start timing
+
+### Technical Implementation Details
+
+#### Span Hierarchy
+The tracing follows a logical hierarchy:
+1. **Worker Span** - Top-level span for each stream worker
+2. **Detection Span** - Spans for each audio window processing
+3. **Recognition Span** - Individual provider recognition attempts
+4. **FFmpeg Span** - FFmpeg process operations
+5. **Shazamio Span** - Shazamio API operations
+6. **Audio Processing Span** - Audio data handling
+
+#### Error Handling
+- All context managers automatically set error status on exceptions
+- Error messages are captured as span attributes
+- Timeout conditions are specifically tracked
+- Force kill scenarios are marked in FFmpeg spans
+
+#### Performance Tracking
+- Audio processing spans track bytes and chunks processed
+- Recognition spans track success rates and response times
+- Worker spans track total windows processed
+- Scheduler spans track window generation timing
+
+### Benefits
+1. **End-to-end visibility** - Complete trace from audio ingestion to play confirmation
+2. **Performance monitoring** - Detailed timing and throughput metrics
+3. **Error diagnosis** - Specific error conditions and failure points
+4. **Capacity planning** - Recognition success rates and processing volumes
+5. **Debugging support** - Detailed context for troubleshooting
+
+### Testing
+- All existing tests pass with tracing enabled
+- Tracing is non-intrusive and doesn't affect functionality
+- Context managers ensure proper span lifecycle management
+- Error handling preserves existing behavior while adding observability
+
+### Configuration
+Tracing can be configured via environment variables:
+- `OTEL_EXPORTER_OTLP_ENDPOINT` - OTLP endpoint for trace export
+- `OTEL_CONSOLE_EXPORTER` - Enable console output for debugging
+- `OTEL_SERVICE_NAME` - Service name for traces (defaults to "ying")
+
+### Future Enhancements
+- Add database operation tracing for repository calls
+- Implement trace sampling for high-volume scenarios
+- Add custom metrics integration with Prometheus
+- Consider adding trace correlation with logs
+
+### Troubleshooting
+- **OTLP Connection Issues**: The application now includes better error handling and configuration options for OTLP connectivity
+- **SSL/TLS Errors**: Added support for insecure connections and proper protocol detection
+- **Test Script**: Created `scripts/test_otlp.py` for testing OTLP connectivity
+- **Documentation**: Comprehensive troubleshooting guide in `docs/TRACING_TROUBLESHOOTING.md`
+
+### Configuration Improvements
+- Added `otel_exporter_otlp_timeout` and `otel_exporter_otlp_insecure` configuration options
+- Enhanced OTLP exporter with timeout and insecure connection support
+- Better error handling for connectivity issues with exponential backoff
+- Automatic protocol detection (gRPC vs HTTP) based on endpoint URL

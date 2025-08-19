@@ -12,8 +12,10 @@ from .ffmpeg import FFmpegRunner, RealFFmpegRunner
 from .recognizers.base import MusicRecognizer, RecognitionResult
 from .recognizers.shazamio_recognizer import ShazamioRecognizer
 from .scheduler import Clock, RealClock, WindowScheduler, create_decision_aggregator
+from .tracing import get_tracer, WorkerSpan, DetectionSpan
 
 logger = logging.getLogger(__name__)
+tracer = get_tracer(__name__)
 
 
 class ParallelRecognizers:
@@ -130,17 +132,31 @@ class ParallelRecognizers:
         Returns:
             Recognition result or None if failed.
         """
-        try:
-            logger.debug(f"Starting recognition with {provider_name}")
-            result = await recognizer.recognize(wav_bytes, timeout_seconds)
-            logger.info(
-                f"Recognition successful with {provider_name}: "
-                f"{result.title} by {result.artist} (confidence: {result.confidence})"
-            )
-            return result
-        except Exception as e:
-            logger.warning(f"Recognition failed with {provider_name}: {e}")
-            return None
+        with DetectionSpan("recognize", provider_name, len(wav_bytes), timeout_seconds=str(timeout_seconds)) as span:
+            try:
+                logger.debug(f"Starting recognition with {provider_name}")
+                result = await recognizer.recognize(wav_bytes, timeout_seconds)
+                
+                if result.is_success:
+                    span.set_attribute("recognition_success", "true")
+                    span.set_attribute("track_title", result.title)
+                    span.set_attribute("track_artist", result.artist)
+                    span.set_attribute("track_id", result.provider_track_id)
+                    logger.info(
+                        f"Recognition successful with {provider_name}: "
+                        f"{result.title} by {result.artist} (confidence: {result.confidence})"
+                    )
+                else:
+                    span.set_attribute("recognition_success", "false")
+                    if result.error_message:
+                        span.set_attribute("error_message", result.error_message)
+                
+                return result
+            except Exception as e:
+                span.set_attribute("recognition_success", "false")
+                span.set_attribute("exception", str(e))
+                logger.warning(f"Recognition failed with {provider_name}: {e}")
+                return None
 
 
 class StreamWorker:
@@ -195,61 +211,66 @@ class StreamWorker:
             )
             return
 
-        logger.info(f"Starting worker for stream {self.stream_config.name}")
-        self._running = True
-        self._task = asyncio.create_task(self._run())
+        with WorkerSpan("start", self.stream_config.name) as span:
+            logger.info(f"Starting worker for stream {self.stream_config.name}")
+            self._running = True
+            self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
         """Stop the worker."""
         if not self._running:
             return
 
-        logger.info(f"Stopping worker for stream {self.stream_config.name}")
-        self._running = False
+        with WorkerSpan("stop", self.stream_config.name) as span:
+            logger.info(f"Stopping worker for stream {self.stream_config.name}")
+            self._running = False
 
-        if self._task:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+            if self._task:
+                self._task.cancel()
+                try:
+                    await self._task
+                except asyncio.CancelledError:
+                    pass
 
-        # Stop FFmpeg
-        await self.ffmpeg_runner.stop()
+            # Stop FFmpeg
+            await self.ffmpeg_runner.stop()
 
     async def _run(self) -> None:
         """Main worker loop."""
-        try:
-            # Start FFmpeg runner
-            await self.ffmpeg_runner.start()
-            logger.info(f"FFmpeg started for stream {self.stream_config.name}")
+        with WorkerSpan("run", self.stream_config.name) as span:
+            try:
+                # Start FFmpeg runner
+                await self.ffmpeg_runner.start()
+                logger.info(f"FFmpeg started for stream {self.stream_config.name}")
 
-            # Process audio windows
-            window_count = 0
-            async for window in self.window_scheduler.schedule_windows(
-                self.ffmpeg_runner.read_audio_data()
-            ):
-                if not self._running:
-                    break
+                # Process audio windows
+                window_count = 0
+                async for window in self.window_scheduler.schedule_windows(
+                    self.ffmpeg_runner.read_audio_data()
+                ):
+                    if not self._running:
+                        break
 
-                window_count += 1
-                if window_count == 1:
-                    logger.info(
-                        f"Received first audio window for stream {self.stream_config.name}"
-                    )
-                elif window_count % 10 == 0:  # Log every 10th window
-                    logger.info(
-                        f"Processed {window_count} audio windows for stream {self.stream_config.name}"
-                    )
+                    window_count += 1
+                    if window_count == 1:
+                        logger.info(
+                            f"Received first audio window for stream {self.stream_config.name}"
+                        )
+                    elif window_count % 10 == 0:  # Log every 10th window
+                        logger.info(
+                            f"Processed {window_count} audio windows for stream {self.stream_config.name}"
+                        )
 
-                await self._process_window(window.wav_bytes)
+                    await self._process_window(window.wav_bytes)
 
-        except Exception as e:
-            logger.error(f"Worker error for stream {self.stream_config.name}: {e}")
-            raise
-        finally:
-            await self.ffmpeg_runner.stop()
-            logger.info(f"FFmpeg stopped for stream {self.stream_config.name}")
+                span.set_attribute("total_windows_processed", str(window_count))
+
+            except Exception as e:
+                logger.error(f"Worker error for stream {self.stream_config.name}: {e}")
+                raise
+            finally:
+                await self.ffmpeg_runner.stop()
+                logger.info(f"FFmpeg stopped for stream {self.stream_config.name}")
 
     async def _process_window(self, window_bytes: bytes) -> None:
         """Process a single audio window.
@@ -259,76 +280,81 @@ class StreamWorker:
         """
         window_timestamp = self.clock.now()
 
-        logger.debug(
-            f"Processing window for stream {self.stream_config.name} "
-            f"at {window_timestamp} ({len(window_bytes)} bytes)"
-        )
-
-        # Run parallel recognition
-        recognition_results = await self.parallel_recognizers.recognize_parallel(
-            window_bytes, timeout_seconds=30.0
-        )
-
-        # Log all recognitions for diagnostics
-        for result in recognition_results:
-            await self.recognition_repo.insert_recognition_by_name(
-                stream_name=self.stream_config.name,
-                provider=result.provider,
-                provider_track_id=result.provider_track_id,
-                title=result.title,
-                artist=result.artist,
-                album=result.album,
-                isrc=result.isrc,
-                artwork_url=result.artwork_url,
-                confidence=result.confidence,
-                recognized_at_utc=result.recognized_at_utc,
-                raw_response=result.raw_response,
+        with DetectionSpan("process_window", self.stream_config.name, len(window_bytes), window_timestamp=str(window_timestamp)) as span:
+            logger.debug(
+                f"Processing window for stream {self.stream_config.name} "
+                f"at {window_timestamp} ({len(window_bytes)} bytes)"
             )
 
-        # Check for play confirmations (decision policy logic)
-        confirmed_plays = []
-        for result in recognition_results:
-            confirmed_result = self.decision_aggregator.process_recognition(
-                self.stream_config.name, result
-            )
-            if confirmed_result:
-                confirmed_plays.append(confirmed_result)
-
-        # Insert confirmed plays
-        for result in confirmed_plays:
-            # First ensure the track exists
-            track_id = await self.track_repo.upsert_track(
-                provider=result.provider,
-                provider_track_id=result.provider_track_id,
-                title=result.title,
-                artist=result.artist,
-                album=result.album,
-                isrc=result.isrc,
-                artwork_url=result.artwork_url,
-                metadata=result.raw_response,
+            # Run parallel recognition
+            recognition_results = await self.parallel_recognizers.recognize_parallel(
+                window_bytes, timeout_seconds=30.0
             )
 
-            # Get stream_id and calculate dedup_bucket
-            stream_id = await self.recognition_repo._get_stream_id(
-                self.stream_config.name
-            )
-            dedup_bucket = (
-                int(result.recognized_at_utc.timestamp()) // self.config.dedup_seconds
-            )
+            span.set_attribute("recognition_results_count", str(len(recognition_results)))
 
-            # Then insert the play
-            await self.play_repo.insert_play(
-                track_id=track_id,
-                stream_id=stream_id,
-                recognized_at_utc=result.recognized_at_utc,
-                dedup_bucket=dedup_bucket,
-                confidence=result.confidence,
-            )
+            # Log all recognitions for diagnostics
+            for result in recognition_results:
+                await self.recognition_repo.insert_recognition_by_name(
+                    stream_name=self.stream_config.name,
+                    provider=result.provider,
+                    provider_track_id=result.provider_track_id,
+                    title=result.title,
+                    artist=result.artist,
+                    album=result.album,
+                    isrc=result.isrc,
+                    artwork_url=result.artwork_url,
+                    confidence=result.confidence,
+                    recognized_at_utc=result.recognized_at_utc,
+                    raw_response=result.raw_response,
+                )
 
-            logger.info(
-                f"Confirmed play for stream {self.stream_config.name}: "
-                f"{result.title} by {result.artist}"
-            )
+            # Check for play confirmations (decision policy logic)
+            confirmed_plays = []
+            for result in recognition_results:
+                confirmed_result = self.decision_aggregator.process_recognition(
+                    self.stream_config.name, result
+                )
+                if confirmed_result:
+                    confirmed_plays.append(confirmed_result)
+
+            span.set_attribute("confirmed_plays_count", str(len(confirmed_plays)))
+
+            # Insert confirmed plays
+            for result in confirmed_plays:
+                # First ensure the track exists
+                track_id = await self.track_repo.upsert_track(
+                    provider=result.provider,
+                    provider_track_id=result.provider_track_id,
+                    title=result.title,
+                    artist=result.artist,
+                    album=result.album,
+                    isrc=result.isrc,
+                    artwork_url=result.artwork_url,
+                    metadata=result.raw_response,
+                )
+
+                # Get stream_id and calculate dedup_bucket
+                stream_id = await self.recognition_repo._get_stream_id(
+                    self.stream_config.name
+                )
+                dedup_bucket = (
+                    int(result.recognized_at_utc.timestamp()) // self.config.dedup_seconds
+                )
+
+                # Then insert the play
+                await self.play_repo.insert_play(
+                    track_id=track_id,
+                    stream_id=stream_id,
+                    recognized_at_utc=result.recognized_at_utc,
+                    dedup_bucket=dedup_bucket,
+                    confidence=result.confidence,
+                )
+
+                logger.info(
+                    f"Confirmed play for stream {self.stream_config.name}: "
+                    f"{result.title} by {result.artist}"
+                )
 
 
 class WorkerManager:

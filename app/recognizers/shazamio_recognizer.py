@@ -13,8 +13,10 @@ from typing import Any
 from shazamio import Shazam  # type: ignore[import-untyped]
 
 from .base import MusicRecognizer, RecognitionResult
+from app.tracing import get_tracer, ShazamioSpan, AudioProcessingSpan
 
 logger = logging.getLogger(__name__)
+tracer = get_tracer(__name__)
 
 
 def _validate_wav_header(wav_bytes: bytes) -> bool:
@@ -176,25 +178,37 @@ class ShazamioRecognizer(MusicRecognizer):
         """
         recognized_at = dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
-        try:
-            # Validate WAV format before sending to Shazam
-            if not _validate_wav_header(wav_bytes):
-                _maybe_dump_audio(wav_bytes, tag="invalid_header")
+        with ShazamioSpan("recognize", "unknown", audio_size_bytes=str(len(wav_bytes)), timeout_seconds=str(timeout_seconds)) as span:
+            try:
+                # Validate WAV format before sending to Shazam
+                if not _validate_wav_header(wav_bytes):
+                    _maybe_dump_audio(wav_bytes, tag="invalid_header")
+                    span.set_attribute("wav_validation_failed", "true")
 
-                # Try to reconstruct WAV header if this looks like raw PCM data
-                if (
-                    len(wav_bytes) > 1024 and len(wav_bytes) % 2 == 0
-                ):  # Reasonable size and even bytes
-                    logger.info("Attempting to reconstruct WAV header for raw PCM data")
-                    try:
-                        reconstructed_wav = _reconstruct_wav_header(wav_bytes)
-                        _maybe_dump_audio(reconstructed_wav, tag="reconstructed")
+                    # Try to reconstruct WAV header if this looks like raw PCM data
+                    if (
+                        len(wav_bytes) > 1024 and len(wav_bytes) % 2 == 0
+                    ):  # Reasonable size and even bytes
+                        logger.info("Attempting to reconstruct WAV header for raw PCM data")
+                        try:
+                            reconstructed_wav = _reconstruct_wav_header(wav_bytes)
+                            _maybe_dump_audio(reconstructed_wav, tag="reconstructed")
 
-                        # Use the reconstructed WAV
-                        wav_bytes = reconstructed_wav
-                        logger.info("Successfully reconstructed WAV header")
-                    except Exception as e:
-                        logger.warning(f"Failed to reconstruct WAV header: {e}")
+                            # Use the reconstructed WAV
+                            wav_bytes = reconstructed_wav
+                            span.set_attribute("wav_reconstructed", "true")
+                            logger.info("Successfully reconstructed WAV header")
+                        except Exception as e:
+                            logger.warning(f"Failed to reconstruct WAV header: {e}")
+                            return RecognitionResult(
+                                provider="shazam",
+                                provider_track_id="",
+                                title="",
+                                artist="",
+                                recognized_at_utc=recognized_at,
+                                error_message="Invalid WAV format - cannot process audio",
+                            )
+                    else:
                         return RecognitionResult(
                             provider="shazam",
                             provider_track_id="",
@@ -203,54 +217,56 @@ class ShazamioRecognizer(MusicRecognizer):
                             recognized_at_utc=recognized_at,
                             error_message="Invalid WAV format - cannot process audio",
                         )
-                else:
-                    return RecognitionResult(
-                        provider="shazam",
-                        provider_track_id="",
-                        title="",
-                        artist="",
-                        recognized_at_utc=recognized_at,
-                        error_message="Invalid WAV format - cannot process audio",
-                    )
 
-            # Optionally dump the clean WAV we're sending
-            _maybe_dump_audio(wav_bytes, tag="to_shazam")
+                # Optionally dump the clean WAV we're sending
+                _maybe_dump_audio(wav_bytes, tag="to_shazam")
 
-            # Use provided timeout or default
-            actual_timeout = timeout_seconds or self.timeout_seconds
+                # Use provided timeout or default
+                actual_timeout = timeout_seconds or self.timeout_seconds
 
-            shazam = await self._get_shazam()
+                shazam = await self._get_shazam()
 
-            # Perform recognition with timeout
-            response = await asyncio.wait_for(
-                shazam.recognize(wav_bytes), timeout=actual_timeout
-            )
+                # Perform recognition with timeout
+                response = await asyncio.wait_for(
+                    shazam.recognize(wav_bytes), timeout=actual_timeout
+                )
 
-            logger.debug(f"Shazam response: {response}")
+                logger.debug(f"Shazam response: {response}")
 
-            # Parse response
-            return self._parse_shazam_response(response, recognized_at)
+                # Parse response
+                result = self._parse_shazam_response(response, recognized_at)
+                
+                # Add result attributes to span
+                span.set_attribute("recognition_success", str(result.is_success))
+                if result.is_success:
+                    span.set_attribute("track_title", result.title)
+                    span.set_attribute("track_artist", result.artist)
+                    span.set_attribute("track_id", result.provider_track_id)
+                
+                return result
 
-        except TimeoutError:
-            logger.warning(f"Shazam recognition timed out after {actual_timeout}s")
-            return RecognitionResult(
-                provider="shazam",
-                provider_track_id="",
-                title="",
-                artist="",
-                recognized_at_utc=recognized_at,
-                error_message=f"Recognition timed out after {actual_timeout}s",
-            )
-        except Exception as e:
-            logger.error(f"Shazam recognition failed: {e}")
-            return RecognitionResult(
-                provider="shazam",
-                provider_track_id="",
-                title="",
-                artist="",
-                recognized_at_utc=recognized_at,
-                error_message=f"Recognition failed: {str(e)}",
-            )
+            except TimeoutError:
+                logger.warning(f"Shazam recognition timed out after {actual_timeout}s")
+                span.set_attribute("timeout", "true")
+                return RecognitionResult(
+                    provider="shazam",
+                    provider_track_id="",
+                    title="",
+                    artist="",
+                    recognized_at_utc=recognized_at,
+                    error_message=f"Recognition timed out after {actual_timeout}s",
+                )
+            except Exception as e:
+                logger.error(f"Shazam recognition failed: {e}")
+                span.set_attribute("error", str(e))
+                return RecognitionResult(
+                    provider="shazam",
+                    provider_track_id="",
+                    title="",
+                    artist="",
+                    recognized_at_utc=recognized_at,
+                    error_message=f"Recognition failed: {str(e)}",
+                )
 
     def _parse_shazam_response(
         self, response: dict[str, Any], recognized_at: datetime

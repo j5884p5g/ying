@@ -31,6 +31,8 @@ def setup_tracing(
     enable_aiohttp: bool = True,
     enable_asyncio: bool = True,
     enable_console_exporter: bool = False,
+    otlp_timeout: int = 30,
+    otlp_insecure: bool | None = None,
 ) -> None:
     """Setup OpenTelemetry tracing.
 
@@ -90,13 +92,25 @@ def setup_tracing(
                 )
             )
 
+            # Determine insecure setting
+            if otlp_insecure is not None:
+                use_insecure = otlp_insecure
+            else:
+                use_insecure = parsed_url.scheme in ("grpc", "http")
+
             if is_grpc:
                 # For gRPC, use the endpoint as-is (no path needed)
+                # Add timeout and retry configuration to handle connectivity issues
                 otlp_exporter: OTLPSpanExporterGRPC | OTLPSpanExporter = (
-                    OTLPSpanExporterGRPC(endpoint=endpoint_url)
+                    OTLPSpanExporterGRPC(
+                        endpoint=endpoint_url,
+                        timeout=otlp_timeout,
+                        insecure=use_insecure,
+                    )
                 )
                 logger.info(
-                    f"Added OTLP gRPC span exporter with endpoint: {endpoint_url}"
+                    f"Added OTLP gRPC span exporter with endpoint: {endpoint_url} "
+                    f"(timeout: {otlp_timeout}s, insecure: {use_insecure})"
                 )
             else:
                 # For HTTP, normalize the endpoint URL
@@ -227,6 +241,77 @@ def trace_background_job(
     return span
 
 
+def trace_detection(
+    stream: str,
+    window_size_bytes: int,
+    **attributes: str,
+) -> trace.Span:
+    """Create a span for a detection/recognition pipeline."""
+    tracer = get_tracer("detection")
+    span = tracer.start_span(
+        "detection.pipeline",
+        attributes={
+            "stream": stream,
+            "window_size_bytes": window_size_bytes,
+            **attributes,
+        },
+    )
+    return span
+
+
+def trace_shazamio_operation(
+    operation: str,
+    stream: str,
+    **attributes: str,
+) -> trace.Span:
+    """Create a span for a Shazamio operation."""
+    tracer = get_tracer("shazamio")
+    span = tracer.start_span(
+        f"shazamio.{operation}",
+        attributes={
+            "stream": stream,
+            **attributes,
+        },
+    )
+    return span
+
+
+def trace_worker_operation(
+    operation: str,
+    stream: str,
+    **attributes: str,
+) -> trace.Span:
+    """Create a span for a worker operation."""
+    tracer = get_tracer("worker")
+    span = tracer.start_span(
+        f"worker.{operation}",
+        attributes={
+            "stream": stream,
+            **attributes,
+        },
+    )
+    return span
+
+
+def trace_audio_processing(
+    operation: str,
+    stream: str,
+    audio_size_bytes: int,
+    **attributes: str,
+) -> trace.Span:
+    """Create a span for audio processing operations."""
+    tracer = get_tracer("audio")
+    span = tracer.start_span(
+        f"audio.{operation}",
+        attributes={
+            "stream": stream,
+            "audio_size_bytes": audio_size_bytes,
+            **attributes,
+        },
+    )
+    return span
+
+
 # Context managers for automatic span management
 class RecognitionSpan:
     """Context manager for recognition spans."""
@@ -314,6 +399,148 @@ class DatabaseSpan:
         self.span = trace_database_operation(
             self.operation,
             self.table,
+            **self.attributes,
+        )
+        return self.span
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        if self.span:
+            if exc_type:
+                self.span.set_status(trace.Status(trace.StatusCode.ERROR, str(exc_val)))
+            self.span.end()
+
+
+class DetectionSpan:
+    """Context manager for detection pipeline spans."""
+
+    def __init__(
+        self,
+        operation: str,
+        stream: str,
+        window_size_bytes: int,
+        **attributes: str,
+    ) -> None:
+        self.operation = operation
+        self.stream = stream
+        self.window_size_bytes = window_size_bytes
+        self.attributes = attributes
+        self.span: trace.Span | None = None
+
+    def __enter__(self) -> trace.Span:
+        self.span = trace_detection(
+            self.stream,
+            self.window_size_bytes,
+            operation=self.operation,
+            **self.attributes,
+        )
+        return self.span
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        if self.span:
+            if exc_type:
+                self.span.set_status(trace.Status(trace.StatusCode.ERROR, str(exc_val)))
+            self.span.end()
+
+
+class ShazamioSpan:
+    """Context manager for Shazamio operation spans."""
+
+    def __init__(
+        self,
+        operation: str,
+        stream: str,
+        **attributes: str,
+    ) -> None:
+        self.operation = operation
+        self.stream = stream
+        self.attributes = attributes
+        self.span: trace.Span | None = None
+
+    def __enter__(self) -> trace.Span:
+        self.span = trace_shazamio_operation(
+            self.operation,
+            self.stream,
+            **self.attributes,
+        )
+        return self.span
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        if self.span:
+            if exc_type:
+                self.span.set_status(trace.Status(trace.StatusCode.ERROR, str(exc_val)))
+            self.span.end()
+
+
+class WorkerSpan:
+    """Context manager for worker operation spans."""
+
+    def __init__(
+        self,
+        operation: str,
+        stream: str,
+        **attributes: str,
+    ) -> None:
+        self.operation = operation
+        self.stream = stream
+        self.attributes = attributes
+        self.span: trace.Span | None = None
+
+    def __enter__(self) -> trace.Span:
+        self.span = trace_worker_operation(
+            self.operation,
+            self.stream,
+            **self.attributes,
+        )
+        return self.span
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object,
+    ) -> None:
+        if self.span:
+            if exc_type:
+                self.span.set_status(trace.Status(trace.StatusCode.ERROR, str(exc_val)))
+            self.span.end()
+
+
+class AudioProcessingSpan:
+    """Context manager for audio processing spans."""
+
+    def __init__(
+        self,
+        operation: str,
+        stream: str,
+        audio_size_bytes: int,
+        **attributes: str,
+    ) -> None:
+        self.operation = operation
+        self.stream = stream
+        self.audio_size_bytes = audio_size_bytes
+        self.attributes = attributes
+        self.span: trace.Span | None = None
+
+    def __enter__(self) -> trace.Span:
+        self.span = trace_audio_processing(
+            self.operation,
+            self.stream,
+            self.audio_size_bytes,
             **self.attributes,
         )
         return self.span
