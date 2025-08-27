@@ -13,6 +13,7 @@ from .recognizers.base import MusicRecognizer, RecognitionResult
 from .recognizers.shazamio_recognizer import ShazamioRecognizer
 from .scheduler import Clock, RealClock, WindowScheduler, create_decision_aggregator
 from .tracing import get_tracer, WorkerSpan, DetectionSpan
+from opentelemetry import trace
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -39,13 +40,14 @@ class ParallelRecognizers:
         self.per_provider_semaphores = per_provider_semaphores
 
     async def recognize_parallel(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0
+        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
     ) -> list[RecognitionResult]:
         """Run recognition in parallel across all enabled providers.
 
         Args:
             wav_bytes: WAV audio data to recognize.
             timeout_seconds: Timeout for each recognition attempt.
+            parent_span: Parent span for hierarchical tracing.
 
         Returns:
             List of recognition results (may be empty if all fail).
@@ -58,7 +60,7 @@ class ParallelRecognizers:
         for provider_name, recognizer in self.recognizers.items():
             task = asyncio.create_task(
                 self._recognize_with_limits(
-                    provider_name, recognizer, wav_bytes, timeout_seconds
+                    provider_name, recognizer, wav_bytes, timeout_seconds, parent_span
                 )
             )
             tasks.append(task)
@@ -84,6 +86,7 @@ class ParallelRecognizers:
         recognizer: MusicRecognizer,
         wav_bytes: bytes,
         timeout_seconds: float,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult | None:
         """Run recognition with capacity limits.
 
@@ -92,6 +95,7 @@ class ParallelRecognizers:
             recognizer: Recognizer instance.
             wav_bytes: WAV audio data.
             timeout_seconds: Timeout for recognition.
+            parent_span: Parent span for hierarchical tracing.
 
         Returns:
             Recognition result or None if failed/limited.
@@ -107,11 +111,11 @@ class ParallelRecognizers:
             if provider_sem:
                 async with provider_sem:
                     return await self._do_recognize(
-                        provider_name, recognizer, wav_bytes, timeout_seconds
+                        provider_name, recognizer, wav_bytes, timeout_seconds, parent_span
                     )
             else:
                 return await self._do_recognize(
-                    provider_name, recognizer, wav_bytes, timeout_seconds
+                    provider_name, recognizer, wav_bytes, timeout_seconds, parent_span
                 )
 
     async def _do_recognize(
@@ -120,6 +124,7 @@ class ParallelRecognizers:
         recognizer: MusicRecognizer,
         wav_bytes: bytes,
         timeout_seconds: float,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult | None:
         """Actually perform the recognition.
 
@@ -128,11 +133,12 @@ class ParallelRecognizers:
             recognizer: Recognizer instance.
             wav_bytes: WAV audio data.
             timeout_seconds: Timeout for recognition.
+            parent_span: Parent span for hierarchical tracing.
 
         Returns:
             Recognition result or None if failed.
         """
-        with DetectionSpan("recognize", provider_name, len(wav_bytes), timeout_seconds=str(timeout_seconds)) as span:
+        with DetectionSpan("recognize", provider_name, len(wav_bytes), parent_span=parent_span, timeout_seconds=str(timeout_seconds)) as span:
             try:
                 logger.debug(f"Starting recognition with {provider_name}")
                 result = await recognizer.recognize(wav_bytes, timeout_seconds)
@@ -288,7 +294,7 @@ class StreamWorker:
 
             # Run parallel recognition
             recognition_results = await self.parallel_recognizers.recognize_parallel(
-                window_bytes, timeout_seconds=30.0
+                window_bytes, timeout_seconds=30.0, parent_span=span
             )
 
             span.set_attribute("recognition_results_count", str(len(recognition_results)))

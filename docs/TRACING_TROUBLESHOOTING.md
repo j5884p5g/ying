@@ -4,6 +4,8 @@
 
 This guide helps troubleshoot OpenTelemetry tracing connectivity issues in the RTSP Music Tagger application.
 
+The application uses **hierarchical tracing** where spans are properly nested as parent-child relationships, providing better trace visualization and debugging capabilities.
+
 ## Common Issues
 
 ### 1. OTLP Exporter Connection Failures
@@ -254,3 +256,21 @@ This configuration will:
 - Use insecure gRPC connection
 - Output traces to console for debugging
 - Set service name to "ying-dev"
+
+## Testing Hierarchical Tracing
+
+To test the hierarchical tracing functionality:
+
+```bash
+# Run the hierarchical tracing demonstration
+python scripts/test_hierarchical_tracing.py
+
+# This will show the proper parent-child span relationships:
+# └── worker.run (root)
+#     ├── ffmpeg.start
+#     │   └── ffmpeg.read_stream
+#     └── detection.process_window
+#         ├── detection.recognize (shazam)
+#         │   └── shazamio.recognize
+#         └── detection.recognize (acoustid)
+```

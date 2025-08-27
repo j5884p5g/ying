@@ -321,18 +321,29 @@ class RecognitionSpan:
         provider: str,
         stream: str,
         window_start: str,
+        parent_span: trace.Span | None = None,
     ) -> None:
         self.provider = provider
         self.stream = stream
         self.window_start = window_start
+        self.parent_span = parent_span
         self.span: trace.Span | None = None
 
     def __enter__(self) -> trace.Span:
-        self.span = trace_recognition(
-            self.provider,
-            self.stream,
-            self.window_start,
-        )
+        # Create span with parent context if provided
+        if self.parent_span:
+            with trace.use_span(self.parent_span, end_on_exit=False):
+                self.span = trace_recognition(
+                    self.provider,
+                    self.stream,
+                    self.window_start,
+                )
+        else:
+            self.span = trace_recognition(
+                self.provider,
+                self.stream,
+                self.window_start,
+            )
         return self.span
 
     def __exit__(
@@ -354,19 +365,30 @@ class FFmpegSpan:
         self,
         operation: str,
         stream: str,
+        parent_span: trace.Span | None = None,
         **attributes: str,
     ) -> None:
         self.operation = operation
         self.stream = stream
+        self.parent_span = parent_span
         self.attributes = attributes
         self.span: trace.Span | None = None
 
     def __enter__(self) -> trace.Span:
-        self.span = trace_ffmpeg_operation(
-            self.operation,
-            self.stream,
-            **self.attributes,
-        )
+        # Create span with parent context if provided
+        if self.parent_span:
+            with trace.use_span(self.parent_span, end_on_exit=False):
+                self.span = trace_ffmpeg_operation(
+                    self.operation,
+                    self.stream,
+                    **self.attributes,
+                )
+        else:
+            self.span = trace_ffmpeg_operation(
+                self.operation,
+                self.stream,
+                **self.attributes,
+            )
         return self.span
 
     def __exit__(
@@ -423,21 +445,33 @@ class DetectionSpan:
         operation: str,
         stream: str,
         window_size_bytes: int,
+        parent_span: trace.Span | None = None,
         **attributes: str,
     ) -> None:
         self.operation = operation
         self.stream = stream
         self.window_size_bytes = window_size_bytes
+        self.parent_span = parent_span
         self.attributes = attributes
         self.span: trace.Span | None = None
 
     def __enter__(self) -> trace.Span:
-        self.span = trace_detection(
-            self.stream,
-            self.window_size_bytes,
-            operation=self.operation,
-            **self.attributes,
-        )
+        # Create span with parent context if provided
+        if self.parent_span:
+            with trace.use_span(self.parent_span, end_on_exit=False):
+                self.span = trace_detection(
+                    self.stream,
+                    self.window_size_bytes,
+                    operation=self.operation,
+                    **self.attributes,
+                )
+        else:
+            self.span = trace_detection(
+                self.stream,
+                self.window_size_bytes,
+                operation=self.operation,
+                **self.attributes,
+            )
         return self.span
 
     def __exit__(
@@ -459,19 +493,30 @@ class ShazamioSpan:
         self,
         operation: str,
         stream: str,
+        parent_span: trace.Span | None = None,
         **attributes: str,
     ) -> None:
         self.operation = operation
         self.stream = stream
+        self.parent_span = parent_span
         self.attributes = attributes
         self.span: trace.Span | None = None
 
     def __enter__(self) -> trace.Span:
-        self.span = trace_shazamio_operation(
-            self.operation,
-            self.stream,
-            **self.attributes,
-        )
+        # Create span with parent context if provided
+        if self.parent_span:
+            with trace.use_span(self.parent_span, end_on_exit=False):
+                self.span = trace_shazamio_operation(
+                    self.operation,
+                    self.stream,
+                    **self.attributes,
+                )
+        else:
+            self.span = trace_shazamio_operation(
+                self.operation,
+                self.stream,
+                **self.attributes,
+            )
         return self.span
 
     def __exit__(
@@ -493,19 +538,30 @@ class WorkerSpan:
         self,
         operation: str,
         stream: str,
+        parent_span: trace.Span | None = None,
         **attributes: str,
     ) -> None:
         self.operation = operation
         self.stream = stream
+        self.parent_span = parent_span
         self.attributes = attributes
         self.span: trace.Span | None = None
 
     def __enter__(self) -> trace.Span:
-        self.span = trace_worker_operation(
-            self.operation,
-            self.stream,
-            **self.attributes,
-        )
+        # Create span with parent context if provided
+        if self.parent_span:
+            with trace.use_span(self.parent_span, end_on_exit=False):
+                self.span = trace_worker_operation(
+                    self.operation,
+                    self.stream,
+                    **self.attributes,
+                )
+        else:
+            self.span = trace_worker_operation(
+                self.operation,
+                self.stream,
+                **self.attributes,
+            )
         return self.span
 
     def __exit__(

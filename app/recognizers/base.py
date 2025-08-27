@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from opentelemetry import trace
+
 
 @dataclass
 class RecognitionResult:
@@ -50,13 +52,14 @@ class MusicRecognizer(ABC):
 
     @abstractmethod
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0
+        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
     ) -> RecognitionResult:
         """Recognize music from WAV audio data.
 
         Args:
             wav_bytes: WAV audio data as bytes.
             timeout_seconds: Maximum time to wait for recognition.
+            parent_span: Parent span for hierarchical tracing.
 
         Returns:
             RecognitionResult with track information or error details.
@@ -89,7 +92,7 @@ class FakeMusicRecognizer(MusicRecognizer):
         self.call_count = 0
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0
+        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
     ) -> RecognitionResult:
         """Return pre-configured results or simulate failure."""
         self.call_count += 1

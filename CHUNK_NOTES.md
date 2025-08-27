@@ -612,14 +612,26 @@ Added comprehensive OpenTelemetry tracing to all major components of the applica
 
 ### Technical Implementation Details
 
-#### Span Hierarchy
-The tracing follows a logical hierarchy:
-1. **Worker Span** - Top-level span for each stream worker
-2. **Detection Span** - Spans for each audio window processing
-3. **Recognition Span** - Individual provider recognition attempts
-4. **FFmpeg Span** - FFmpeg process operations
-5. **Shazamio Span** - Shazamio API operations
-6. **Audio Processing Span** - Audio data handling
+#### Hierarchical Span Structure
+The tracing now uses proper OpenTelemetry parent-child relationships for better trace visualization:
+
+```
+worker.run (root span)
+├── ffmpeg.start
+│   └── ffmpeg.read_stream
+├── detection.process_window
+│   ├── detection.recognize (shazam)
+│   │   └── shazamio.recognize
+│   └── detection.recognize (acoustid)
+└── scheduler.schedule_windows
+    └── audio processing spans
+```
+
+**Benefits of hierarchical tracing:**
+- **Single trace per operation** - All related spans share the same trace ID
+- **Clear call flow visualization** - Parent-child relationships show the execution path
+- **Better performance analysis** - Can see time spent at each level of the pipeline
+- **Easier debugging** - Can trace from root cause to specific failure points
 
 #### Error Handling
 - All context managers automatically set error status on exceptions
@@ -657,6 +669,8 @@ Tracing can be configured via environment variables:
 - Implement trace sampling for high-volume scenarios
 - Add custom metrics integration with Prometheus
 - Consider adding trace correlation with logs
+- Add span events for important state transitions
+- Implement distributed tracing across multiple services
 
 ### Troubleshooting
 - **OTLP Connection Issues**: The application now includes better error handling and configuration options for OTLP connectivity
@@ -669,3 +683,10 @@ Tracing can be configured via environment variables:
 - Enhanced OTLP exporter with timeout and insecure connection support
 - Better error handling for connectivity issues with exponential backoff
 - Automatic protocol detection (gRPC vs HTTP) based on endpoint URL
+
+### Hierarchical Tracing Implementation
+- **Parent-child span relationships** - All context managers now support optional parent spans
+- **Proper trace hierarchy** - Spans are nested correctly using OpenTelemetry context
+- **Single trace per operation** - All related spans share the same trace ID
+- **Enhanced debugging** - Clear visualization of the execution flow
+- **Demo script** - `scripts/test_hierarchical_tracing.py` demonstrates the hierarchical structure

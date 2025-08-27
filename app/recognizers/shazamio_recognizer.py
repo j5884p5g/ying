@@ -14,6 +14,7 @@ from shazamio import Shazam  # type: ignore[import-untyped]
 
 from .base import MusicRecognizer, RecognitionResult
 from app.tracing import get_tracer, ShazamioSpan, AudioProcessingSpan
+from opentelemetry import trace
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -165,20 +166,21 @@ class ShazamioRecognizer(MusicRecognizer):
         return self._shazam
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0
+        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
     ) -> RecognitionResult:
         """Recognize music using Shazam API.
 
         Args:
                 wav_bytes: WAV audio data as bytes.
                 timeout_seconds: Maximum time to wait for recognition.
+                parent_span: Parent span for hierarchical tracing.
 
         Returns:
                 RecognitionResult with Shazam track information or error details.
         """
         recognized_at = dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
-        with ShazamioSpan("recognize", "unknown", audio_size_bytes=str(len(wav_bytes)), timeout_seconds=str(timeout_seconds)) as span:
+        with ShazamioSpan("recognize", "unknown", parent_span=parent_span, audio_size_bytes=str(len(wav_bytes)), timeout_seconds=str(timeout_seconds)) as span:
             try:
                 # Validate WAV format before sending to Shazam
                 if not _validate_wav_header(wav_bytes):
