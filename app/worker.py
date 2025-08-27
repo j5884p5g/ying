@@ -40,7 +40,10 @@ class ParallelRecognizers:
         self.per_provider_semaphores = per_provider_semaphores
 
     async def recognize_parallel(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
+        self,
+        wav_bytes: bytes,
+        timeout_seconds: float = 30.0,
+        parent_span: trace.Span | None = None,
     ) -> list[RecognitionResult]:
         """Run recognition in parallel across all enabled providers.
 
@@ -111,7 +114,11 @@ class ParallelRecognizers:
             if provider_sem:
                 async with provider_sem:
                     return await self._do_recognize(
-                        provider_name, recognizer, wav_bytes, timeout_seconds, parent_span
+                        provider_name,
+                        recognizer,
+                        wav_bytes,
+                        timeout_seconds,
+                        parent_span,
                     )
             else:
                 return await self._do_recognize(
@@ -138,11 +145,17 @@ class ParallelRecognizers:
         Returns:
             Recognition result or None if failed.
         """
-        with DetectionSpan("recognize", provider_name, len(wav_bytes), parent_span=parent_span, timeout_seconds=str(timeout_seconds)) as span:
+        with DetectionSpan(
+            "recognize",
+            provider_name,
+            len(wav_bytes),
+            parent_span=parent_span,
+            timeout_seconds=str(timeout_seconds),
+        ) as span:
             try:
                 logger.debug(f"Starting recognition with {provider_name}")
                 result = await recognizer.recognize(wav_bytes, timeout_seconds)
-                
+
                 if result.is_success:
                     span.set_attribute("recognition_success", "true")
                     span.set_attribute("track_title", result.title)
@@ -156,7 +169,7 @@ class ParallelRecognizers:
                     span.set_attribute("recognition_success", "false")
                     if result.error_message:
                         span.set_attribute("error_message", result.error_message)
-                
+
                 return result
             except Exception as e:
                 span.set_attribute("recognition_success", "false")
@@ -286,7 +299,12 @@ class StreamWorker:
         """
         window_timestamp = self.clock.now()
 
-        with DetectionSpan("process_window", self.stream_config.name, len(window_bytes), window_timestamp=str(window_timestamp)) as span:
+        with DetectionSpan(
+            "process_window",
+            self.stream_config.name,
+            len(window_bytes),
+            window_timestamp=str(window_timestamp),
+        ) as span:
             logger.debug(
                 f"Processing window for stream {self.stream_config.name} "
                 f"at {window_timestamp} ({len(window_bytes)} bytes)"
@@ -297,7 +315,9 @@ class StreamWorker:
                 window_bytes, timeout_seconds=30.0, parent_span=span
             )
 
-            span.set_attribute("recognition_results_count", str(len(recognition_results)))
+            span.set_attribute(
+                "recognition_results_count", str(len(recognition_results))
+            )
 
             # Log all recognitions for diagnostics
             for result in recognition_results:
@@ -345,7 +365,8 @@ class StreamWorker:
                     self.stream_config.name
                 )
                 dedup_bucket = (
-                    int(result.recognized_at_utc.timestamp()) // self.config.dedup_seconds
+                    int(result.recognized_at_utc.timestamp())
+                    // self.config.dedup_seconds
                 )
 
                 # Then insert the play

@@ -51,7 +51,7 @@ def test_otlp_connection(endpoint: str, insecure: bool = False, timeout: int = 3
 
     # Create a test span
     tracer = trace.get_tracer("otlp-test")
-    
+
     try:
         with tracer.start_span("test.connection") as span:
             span.set_attribute("test.attribute", "test_value")
@@ -69,24 +69,28 @@ def main():
     """Main function."""
     # Get endpoint from environment or use default
     endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "192.168.25.40:4317")
-    
+
     # Check if endpoint has protocol
     if not endpoint.startswith(("http://", "https://", "grpc://", "grpcs://")):
         # Assume gRPC if no protocol specified
         endpoint = f"grpc://{endpoint}"
-    
+
     # Get insecure setting
-    insecure = os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "").lower() in ("true", "1", "yes")
-    
+    insecure = os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "").lower() in (
+        "true",
+        "1",
+        "yes",
+    )
+
     # Get timeout
     timeout = int(os.getenv("OTEL_EXPORTER_OTLP_TIMEOUT", "30"))
-    
+
     print("OTLP Connection Test")
     print("===================")
     print()
-    
+
     success = test_otlp_connection(endpoint, insecure, timeout)
-    
+
     print()
     if success:
         print("✓ OTLP connection test completed successfully")
@@ -100,7 +104,7 @@ def main():
         print("3. Try with insecure mode: OTEL_EXPORTER_OTLP_INSECURE=true")
         print("4. Check if your tracing backend supports gRPC OTLP")
         print("5. Verify SSL/TLS configuration if using secure connections")
-    
+
     return 0 if success else 1
 
 

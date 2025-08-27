@@ -162,7 +162,9 @@ class WindowScheduler:
                 current_time = self.clock.now()
 
                 # Check if we have enough audio for a window
-                if current_time >= window_start + timedelta(seconds=self.window_seconds):
+                if current_time >= window_start + timedelta(
+                    seconds=self.window_seconds
+                ):
                     # Create window from buffered audio
                     window_end = window_start + timedelta(seconds=self.window_seconds)
                     window = AudioWindow(
@@ -173,7 +175,9 @@ class WindowScheduler:
 
                     window_count += 1
                     span.set_attribute("window_count", str(window_count))
-                    span.set_attribute(f"window_{window_count}_size_bytes", str(len(window.wav_bytes)))
+                    span.set_attribute(
+                        f"window_{window_count}_size_bytes", str(len(window.wav_bytes))
+                    )
 
                     yield window
 

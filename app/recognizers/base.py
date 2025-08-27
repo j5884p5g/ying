@@ -52,7 +52,10 @@ class MusicRecognizer(ABC):
 
     @abstractmethod
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
+        self,
+        wav_bytes: bytes,
+        timeout_seconds: float = 30.0,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult:
         """Recognize music from WAV audio data.
 
@@ -92,7 +95,10 @@ class FakeMusicRecognizer(MusicRecognizer):
         self.call_count = 0
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
+        self,
+        wav_bytes: bytes,
+        timeout_seconds: float = 30.0,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult:
         """Return pre-configured results or simulate failure."""
         self.call_count += 1

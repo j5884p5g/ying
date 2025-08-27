@@ -166,7 +166,10 @@ class ShazamioRecognizer(MusicRecognizer):
         return self._shazam
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
+        self,
+        wav_bytes: bytes,
+        timeout_seconds: float = 30.0,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult:
         """Recognize music using Shazam API.
 
@@ -180,7 +183,13 @@ class ShazamioRecognizer(MusicRecognizer):
         """
         recognized_at = dt.datetime.now(dt.UTC).replace(tzinfo=None)
 
-        with ShazamioSpan("recognize", "unknown", parent_span=parent_span, audio_size_bytes=str(len(wav_bytes)), timeout_seconds=str(timeout_seconds)) as span:
+        with ShazamioSpan(
+            "recognize",
+            "unknown",
+            parent_span=parent_span,
+            audio_size_bytes=str(len(wav_bytes)),
+            timeout_seconds=str(timeout_seconds),
+        ) as span:
             try:
                 # Validate WAV format before sending to Shazam
                 if not _validate_wav_header(wav_bytes):
@@ -191,7 +200,9 @@ class ShazamioRecognizer(MusicRecognizer):
                     if (
                         len(wav_bytes) > 1024 and len(wav_bytes) % 2 == 0
                     ):  # Reasonable size and even bytes
-                        logger.info("Attempting to reconstruct WAV header for raw PCM data")
+                        logger.info(
+                            "Attempting to reconstruct WAV header for raw PCM data"
+                        )
                         try:
                             reconstructed_wav = _reconstruct_wav_header(wav_bytes)
                             _maybe_dump_audio(reconstructed_wav, tag="reconstructed")
@@ -237,14 +248,14 @@ class ShazamioRecognizer(MusicRecognizer):
 
                 # Parse response
                 result = self._parse_shazam_response(response, recognized_at)
-                
+
                 # Add result attributes to span
                 span.set_attribute("recognition_success", str(result.is_success))
                 if result.is_success:
                     span.set_attribute("track_title", result.title)
                     span.set_attribute("track_artist", result.artist)
                     span.set_attribute("track_id", result.provider_track_id)
-                
+
                 return result
 
             except TimeoutError:
@@ -416,7 +427,7 @@ class FakeShazamioRecognizer(MusicRecognizer):
         self.call_count = 0
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0
+        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
     ) -> RecognitionResult:
         """Return pre-configured fixture responses."""
         self.call_count += 1

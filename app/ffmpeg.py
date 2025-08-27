@@ -127,11 +127,13 @@ class RealFFmpegRunner(FFmpegRunner):
 
         await self._wait_for_backoff()
 
-        with FFmpegSpan("start", self.config.rtsp_url, restart_count=str(self.restart_count)) as span:
+        with FFmpegSpan(
+            "start", self.config.rtsp_url, restart_count=str(self.restart_count)
+        ) as span:
             try:
                 args = self._build_ffmpeg_args()
                 span.set_attribute("ffmpeg_args", str(args))
-                
+
                 logger.info(
                     f"Starting FFmpeg process for {self.config.rtsp_url}",
                     extra={
@@ -142,7 +144,9 @@ class RealFFmpegRunner(FFmpegRunner):
                 )
 
                 self.process = await asyncio.create_subprocess_exec(
-                    *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    *args,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
                 )
 
                 self.is_running = True
@@ -226,7 +230,7 @@ class RealFFmpegRunner(FFmpegRunner):
 
                     chunk_count += 1
                     total_bytes += len(chunk)
-                    
+
                     if chunk_count == 1:
                         logger.info(
                             f"Received first audio chunk from {self.config.rtsp_url}"
@@ -312,7 +316,9 @@ class RealFFmpegRunner(FFmpegRunner):
             )
             raise RuntimeError("Max FFmpeg restart attempts reached")
 
-        with FFmpegSpan("restart", self.config.rtsp_url, restart_count=str(self.restart_count + 1)) as span:
+        with FFmpegSpan(
+            "restart", self.config.rtsp_url, restart_count=str(self.restart_count + 1)
+        ) as span:
             self.restart_count += 1
 
             # Record restart metric
