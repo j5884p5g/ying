@@ -1,6 +1,5 @@
 """FastAPI application for RTSP Music Tagger."""
 
-import os
 import signal
 import sys
 from collections.abc import AsyncGenerator

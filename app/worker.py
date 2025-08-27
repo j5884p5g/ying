@@ -4,6 +4,8 @@ import asyncio
 import logging
 from pathlib import Path
 
+from opentelemetry import trace
+
 from .config import Config, StreamConfig
 from .db.repo import PlayRepository, RecognitionRepository, TrackRepository
 from .ffmpeg import FFmpegRunner, RealFFmpegRunner
@@ -12,8 +14,7 @@ from .ffmpeg import FFmpegRunner, RealFFmpegRunner
 from .recognizers.base import MusicRecognizer, RecognitionResult
 from .recognizers.shazamio_recognizer import ShazamioRecognizer
 from .scheduler import Clock, RealClock, WindowScheduler, create_decision_aggregator
-from .tracing import get_tracer, WorkerSpan, DetectionSpan
-from opentelemetry import trace
+from .tracing import DetectionSpan, WorkerSpan, get_tracer
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -230,7 +231,7 @@ class StreamWorker:
             )
             return
 
-        with WorkerSpan("start", self.stream_config.name) as span:
+        with WorkerSpan("start", self.stream_config.name):
             logger.info(f"Starting worker for stream {self.stream_config.name}")
             self._running = True
             self._task = asyncio.create_task(self._run())
@@ -243,6 +244,9 @@ class StreamWorker:
         with WorkerSpan("stop", self.stream_config.name) as span:
             logger.info(f"Stopping worker for stream {self.stream_config.name}")
             self._running = False
+
+            span.set_attribute("worker_running", "false")
+            span.set_attribute("task_cancelled", str(self._task is not None))
 
             if self._task:
                 self._task.cancel()

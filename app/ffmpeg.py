@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 from app.metrics import ffmpeg_restarts_total
-from app.tracing import get_tracer, FFmpegSpan, AudioProcessingSpan
+from app.tracing import AudioProcessingSpan, FFmpegSpan, get_tracer
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -323,6 +323,11 @@ class RealFFmpegRunner(FFmpegRunner):
 
             # Record restart metric
             ffmpeg_restarts_total.labels(stream="unknown").inc()
+
+            span.set_attribute("restart_count", str(self.restart_count))
+            span.set_attribute(
+                "max_restart_attempts", str(self.config.max_restart_attempts)
+            )
 
             logger.warning(
                 "Restarting FFmpeg process",

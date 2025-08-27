@@ -31,7 +31,7 @@ def wait_for_api(api_port, timeout=10):
             r = requests.get(f"http://localhost:{api_port}/v3/paths/list", timeout=1)
             if r.status_code == 200:
                 return True
-        except:
+        except (requests.RequestException, ConnectionError):
             pass
         time.sleep(0.5)
     return False

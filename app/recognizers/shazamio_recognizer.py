@@ -10,11 +10,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from opentelemetry import trace
 from shazamio import Shazam  # type: ignore[import-untyped]
 
+from app.tracing import ShazamioSpan, get_tracer
+
 from .base import MusicRecognizer, RecognitionResult
-from app.tracing import get_tracer, ShazamioSpan, AudioProcessingSpan
-from opentelemetry import trace
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -427,7 +428,10 @@ class FakeShazamioRecognizer(MusicRecognizer):
         self.call_count = 0
 
     async def recognize(
-        self, wav_bytes: bytes, timeout_seconds: float = 30.0, parent_span: trace.Span | None = None
+        self,
+        wav_bytes: bytes,
+        timeout_seconds: float = 30.0,
+        parent_span: trace.Span | None = None,
     ) -> RecognitionResult:
         """Return pre-configured fixture responses."""
         self.call_count += 1
