@@ -441,7 +441,21 @@ rye run migrate
 
 # Development server
 rye run dev
+
+# Test RTSP server (for live testing)
+rye run test-rtsp
+rye run test-rtsp tests/data/sample.wav
 ```
+
+## Test RTSP Server (NEW)
+- **Status**: Complete with minimal test RTSP server for development
+- **Files**: 
+  - `scripts/start_test_rtsp.py` - Standalone script for manual testing
+- **Features**:
+  - MediaMTX RTSP server with auto-assigned ports
+  - FFmpeg streaming with audio file looping
+  - Simple command-line interface
+  - Minimal implementation - just what's needed for testing
 
 ## GitHub Workflows & Security + Local Testing (NEW)
 - **Status**: Complete with comprehensive security model and local testing infrastructure
